@@ -31,7 +31,7 @@ export function stepIndex(st: OrderStatus) {
   if (i < 0) return -1;
   return STEPS.findIndex((x) => x.done.includes(st)) === -1 ? 0 : STEPS.findIndex((x) => x.done.includes(st));
 }
-export const QR_TYPE = { food: "ค่าอาหาร → ร้าน", delivery: "ค่าส่ง → ไรเดอร์", subscription: "ค่าสมาชิก → IM", commission: "ค่าบริการรายสัปดาห์ → IM", rider_signup: "ค่าสมัครไรเดอร์ → IM" } as const;
+export const QR_TYPE = { food: "ค่าอาหาร → ร้าน", delivery: "ค่าส่ง → ไรเดอร์", subscription: "ค่าสมาชิก → IM", commission: "ค่าบริการรายสัปดาห์ → IM", rider_signup: "ค่าสมัครไรเดอร์ → IM", rider_monthly: "ค่าบริการไรเดอร์ → IM" } as const;
 export const QR_STATUS: Record<string, [string, Tone]> = {
   pending: ["รอชำระ", "yellow"], paid: ["ชำระแล้ว", "green"], expired: ["หมดอายุ", "gray"], cancelled: ["ยกเลิก", "gray"], unknown: ["ไม่ทราบผล", "red"],
 };

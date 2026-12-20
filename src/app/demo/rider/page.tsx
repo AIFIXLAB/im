@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { BadgeCheck, MapPin, Navigation, Store, Wallet } from "lucide-react";
 import { useAct, useDemo } from "@/demo/store";
-import { actions, distanceKm, jobVisible, riderActiveOrder, session } from "@/demo/engine";
+import { actions, DAY, distanceKm, jobVisible, riderActiveOrder, riderSubValid, session } from "@/demo/engine";
 import { DStatus, NoticeList, QrCard } from "@/demo/ui/parts";
 import { MiniMap } from "@/components/maps/mini-map";
 import { Badge } from "@/components/ui/badge";
@@ -16,7 +16,6 @@ export default function DemoRider() {
   const { s } = useDemo(); const act = useAct();
   const rd = s.riders.find((x) => x.id === s.actingRiderId)!;
   const job = riderActiveOrder(s, rd.id);
-  const jobs = s.orders.filter((o) => jobVisible(s, rd, o));
   const done = s.orders.filter((o) => o.riderId === rd.id && o.status === "DELIVERED");
   return (
     <div className="space-y-3">
@@ -33,7 +32,18 @@ export default function DemoRider() {
         <Link href="/demo/rider/earnings" className="rounded-2xl bg-white p-3 shadow-card"><Wallet className="mx-auto h-4 w-4 text-brand" /><b className="text-sm text-brand">รายได้เข้าบัญชี</b></Link>
       </div>
       <NoticeList role="rider" targetId={rd.id} />
-      {!rd.signupPaid || rd.sign !== "delivered" ? <SignupGate /> : job ? <CurrentJob id={job.id} /> : !rd.online ? <EmptyState title="คุณออฟไลน์อยู่" description="เปิดออนไลน์เมื่อพร้อม ระบบไม่บังคับรับงาน" /> : (
+      {job ? <CurrentJob id={job.id} /> : !rd.signupPaid || rd.sign !== "delivered" ? <SignupGate /> : !riderSubValid(s, rd) ? <MonthlyCard /> : rd.sub.until - s.clockOffset - Date.now() < 3 * DAY ? <><MonthlyCard /><Jobs /></> : <Jobs />}
+    </div>
+  );
+}
+
+function Jobs() {
+  const { s } = useDemo(); const act = useAct();
+  const rd = s.riders.find((x) => x.id === s.actingRiderId)!;
+  const jobs = s.orders.filter((o) => jobVisible(s, rd, o));
+  return (
+    <>
+      {!rd.online ? <EmptyState title="คุณออฟไลน์อยู่" description="เปิดออนไลน์เมื่อพร้อม ระบบไม่บังคับรับงาน" /> : (
         <>
           <h2 className="font-bold">งานใหม่ใกล้คุณ</h2>
           {!jobs.length ? <EmptyState title="ยังไม่มีงาน" description="งานจะขึ้นเมื่อร้านกดรับออเดอร์ · รัศมีขยายอัตโนมัติถ้าไม่มีคนรับ" /> : jobs.map((o) => {
@@ -52,7 +62,22 @@ export default function DemoRider() {
           })}
         </>
       )}
-    </div>
+    </>
+  );
+}
+
+function MonthlyCard() {
+  const { s } = useDemo(); const act = useAct();
+  const rd = s.riders.find((x) => x.id === s.actingRiderId)!;
+  const qr = s.sessions.find((x) => x.type === "rider_monthly" && x.refId === rd.id && (x.status === "pending" || x.status === "unknown"));
+  const valid = riderSubValid(s, rd);
+  return (
+    <Card className={valid ? "" : "border-2 border-danger/40"}><CardBody className="space-y-2 text-sm">
+      <p className="font-bold">ค่าบริการไรเดอร์ {baht(s.settings.riderMonthlyFee)}/เดือน</p>
+      <p className={valid ? "text-warn" : "text-danger"}>{valid ? `ใช้งานได้ถึง ${new Date(rd.sub.until).toLocaleDateString("th-TH")} (ใกล้หมดอายุ)` : "หมดอายุแล้ว — ออนไลน์รับงานใหม่ไม่ได้"}</p>
+      <p className="text-xs text-ink-muted">ช่วยดูแลระบบให้มีงานต่อเนื่อง · ค่ารอบยังได้เต็มทุกบาท ไม่หักเปอร์เซ็นต์</p>
+      {qr ? <QrCard sess={qr} title="QR ค่าบริการไรเดอร์ (จ่ายให้ IM)" /> : <Button block onClick={() => act((d) => actions.riderMonthlyQr(d, rd.id), "สร้าง QR ค่าบริการแล้ว")}>ต่ออายุ 1 เดือน · สร้าง QR {baht(s.settings.riderMonthlyFee)}</Button>}
+    </CardBody></Card>
   );
 }
 
@@ -63,7 +88,7 @@ function SignupGate() {
   return (
     <Card><CardBody className="space-y-3 text-sm">
       <p className="font-bold">เปิดใช้งานบัญชีไรเดอร์</p>
-      <p>ค่าสมัครครั้งเดียว <b>{baht(s.settings.riderSignupFee)}</b> — ได้ป้ายคล้องคอ (บัตรไรเดอร์) สำหรับแสดงให้ร้านตรวจตอนรับอาหาร · ไม่มีรายเดือน ไม่หักค่ารอบ</p>
+      <p>ค่าสมัคร <b>{baht(s.settings.riderSignupFee)}</b> (รวมค่าบริการเดือนแรก และป้ายคล้องคอสำหรับแสดงให้ร้านตรวจตอนรับอาหาร) · เดือนถัดไป {baht(s.settings.riderMonthlyFee)}/เดือน · ไม่หักค่ารอบ</p>
       <ol className="space-y-1 text-xs">
         <li>{rd.signupPaid ? "✅" : "①"} ชำระค่าสมัคร</li>
         <li>{rd.sign === "delivered" ? "✅" : "②"} รับป้ายคล้องคอ (รหัส {rd.badgeNo}) {rd.sign === "to_make" && <Badge tone="yellow">กำลังจัดทำ / รอส่ง</Badge>}</li>

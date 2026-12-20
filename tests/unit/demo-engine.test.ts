@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { actions as A, finance, received, initialState, jobVisible, order, session, tick, unbilled, canOrder, MIN, DAY, WEEK, type DemoState } from "@/demo/engine";
+import { riderReady, actions as A, finance, received, initialState, jobVisible, order, session, tick, unbilled, canOrder, MIN, DAY, WEEK, type DemoState } from "@/demo/engine";
 
 /** QR Payment Spec §12 test scenarios, run against the demo engine */
 function setup() {
@@ -185,5 +185,29 @@ describe("199/month + 1% per order, weekly bill, rider sign-up and badges", () =
     const o = order(s, A.placeOrder(s, ""));
     expect(o.deliveryAmount).toBeGreaterThan(o.riderFee);
     expect(o.deliveryAmount * (1 - 0.0177)).toBeGreaterThanOrEqual(o.riderFee - 0.01);
+  });
+});
+
+describe("max items per order and rider monthly fee", () => {
+  it("one order holds at most 10 items; more must be a new order", () => {
+    const s = initialState(); const r = s.restaurants[0]; const m = r.items[0];
+    A.addToCart(s, r.id, { menuId: m.id, name: m.name, unit: m.price, qty: 10, options: [], note: "" });
+    expect(() => A.addToCart(s, r.id, { menuId: m.id, name: m.name, unit: m.price, qty: 1, options: [], note: "x" })).toThrow(/ออเดอร์ใหม่/);
+    expect(() => A.setCartQty(s, s.cart.lines[0].key, 11)).toThrow();
+    A.placeOrder(s, "");
+    A.addToCart(s, r.id, { menuId: m.id, name: m.name, unit: m.price, qty: 3, options: [], note: "" });
+    expect(s.cart.lines[0].qty).toBe(3);
+  });
+  it("rider sign-up covers month 1; after expiry the rider cannot go online until paying 99", () => {
+    const s = initialState();
+    A.payWithWebhook(s, A.riderSignupQr(s, "d11")); A.markSign(s, "rider", "d11");
+    const rd = s.riders.find((x) => x.id === "d11")!;
+    expect(riderReady(s, rd)).toBe(true);
+    A.timeTravel(s, (31 * DAY) / MIN); tick(s);
+    expect(rd.sub.status).toBe("expired");
+    expect(() => A.setOnline(s, "d11", true)).toThrow();
+    A.payWithWebhook(s, A.riderMonthlyQr(s, "d11"));
+    A.setOnline(s, "d11", true);
+    expect(finance(s).riderMonthly).toBe(99);
   });
 });

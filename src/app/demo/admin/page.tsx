@@ -50,7 +50,7 @@ function Overview() {
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <StatCard label="ค่าสมาชิกร้าน" value={baht(f.subscription)} tone="green" />
         <StatCard label={`ค่าบริการ ${s.settings.commissionPercent ?? 0}% (บิลที่ชำระแล้ว)`} value={baht(f.commission, { decimals: true })} tone="green" hint={`ค้างชำระ ${baht(f.commissionOutstanding, { decimals: true })} · ยังไม่ออกบิล ${baht(f.commissionUnbilled, { decimals: true })}`} />
-        <StatCard label="ค่าสมัครไรเดอร์" value={baht(f.riderSignup)} tone="green" />
+        <StatCard label="ไรเดอร์ (สมัคร + รายเดือน)" value={baht(f.riderSignup + f.riderMonthly)} tone="green" hint={`สมัคร ${baht(f.riderSignup)} · รายเดือน ${baht(f.riderMonthly)}`} />
         <StatCard label="รวมรายได้ IM" value={baht(f.imRevenue, { decimals: true })} tone="green" hint={`ค่าธรรมเนียม QR ที่ IM จ่าย ${baht(f.providerFees, { decimals: true })} · สุทธิ ${baht(f.imNet, { decimals: true })}`} />
       </div>
       <p className="text-sm">ป้ายที่ต้องจัดทำ/ส่ง: ร้าน <b>{f.signsToMake.merchant}</b> ป้ายตั้ง · ไรเดอร์ <b>{f.signsToMake.rider}</b> ป้ายคล้องคอ</p>
@@ -91,7 +91,7 @@ function Sessions() {
   const sel = "h-9 rounded-lg border border-line bg-white px-2 text-sm";
   return (
     <Card><CardHeader title={`ธุรกรรม QR (${list.length})`} action={<div className="flex flex-wrap gap-2">
-      <select className={sel} value={type} onChange={(e) => setType(e.target.value)}><option value="">ทุกประเภท</option><option value="food">ค่าอาหาร</option><option value="delivery">ค่าส่ง</option><option value="subscription">ค่าสมาชิก</option><option value="commission">ค่าบริการรายสัปดาห์</option><option value="rider_signup">ค่าสมัครไรเดอร์</option></select>
+      <select className={sel} value={type} onChange={(e) => setType(e.target.value)}><option value="">ทุกประเภท</option><option value="food">ค่าอาหาร</option><option value="delivery">ค่าส่ง</option><option value="subscription">ค่าสมาชิก</option><option value="commission">ค่าบริการรายสัปดาห์</option><option value="rider_signup">ค่าสมัครไรเดอร์</option><option value="rider_monthly">ค่าบริการไรเดอร์</option></select>
       <select className={sel} value={st} onChange={(e) => setSt(e.target.value)}><option value="">ทุกสถานะ</option><option value="paid">ชำระสำเร็จ</option><option value="pending">รอชำระ</option><option value="expired">หมดอายุ</option><option value="unknown">ไม่ทราบผล (ขัดข้อง)</option><option value="cancelled">ยกเลิก</option><option value="anomaly">ผิดปกติ / ชำระซ้ำ</option></select>
       <Input className="h-9 w-52" placeholder="Order ID / Tx ID" value={q} onChange={(e) => setQ(e.target.value)} /></div>} />
       <CardBody>{!list.length ? <EmptyState title="ยังไม่มีธุรกรรม" /> : <div className="overflow-x-auto"><table className="w-full min-w-[860px] text-sm">
@@ -145,7 +145,7 @@ function Bills() {
           <li key={r.id} className="flex items-center gap-2 py-1.5"><span className="flex-1">{r.name}</span><Badge tone={SIGN[r.sign][1]}>{SIGN[r.sign][0]}</Badge>
             {r.sign === "to_make" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.markSign(d, "merchant", r.id), "บันทึกส่งป้ายแล้ว")}>ส่งแล้ว</Button>}</li>))}</ul></CardBody></Card>
         <Card><CardHeader title="ป้ายคล้องคอ / บัตรไรเดอร์" subtitle="ไรเดอร์ต้องได้รับก่อนออนไลน์ · ร้านใช้ตรวจตอนรับอาหาร" /><CardBody><ul className="divide-y divide-line text-sm">{s.riders.map((r) => (
-          <li key={r.id} className="flex items-center gap-2 py-1.5"><span className="flex-1">{r.name}<span className="block text-xs text-ink-muted">รหัส {r.badgeNo} · ค่าสมัคร {r.signupPaid ? "ชำระแล้ว" : "ยังไม่ชำระ"}</span></span><Badge tone={SIGN[r.sign][1]}>{SIGN[r.sign][0]}</Badge>
+          <li key={r.id} className="flex items-center gap-2 py-1.5"><span className="flex-1">{r.name}<span className="block text-xs text-ink-muted">รหัส {r.badgeNo} · ค่าสมัคร {r.signupPaid ? "ชำระแล้ว" : "ยังไม่ชำระ"} · รายเดือน {r.sub.status === "active" ? `ถึง ${new Date(r.sub.until).toLocaleDateString("th-TH")}` : r.sub.status === "expired" ? "หมดอายุ" : "-"}</span></span><Badge tone={SIGN[r.sign][1]}>{SIGN[r.sign][0]}</Badge>
             {r.sign === "to_make" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.markSign(d, "rider", r.id), "บันทึกส่งป้ายแล้ว")}>ส่งแล้ว</Button>}</li>))}</ul></CardBody></Card>
       </div>
     </div>
@@ -178,6 +178,7 @@ function People() {
           {r.verification === "approved" && r.sub.status === "active" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.expireSubscription(d, r.id), "สมาชิกหมดอายุ (ทดสอบ)")}>ทำให้หมดอายุ</Button>}</li>))}</ul></CardBody></Card>
       <Card><CardHeader title="ไรเดอร์" /><CardBody><ul className="divide-y divide-line text-sm">{s.riders.map((r) => (
         <li key={r.id} className="flex items-center gap-2 py-2"><span className="flex-1">{r.name}</span><Badge tone={r.online ? "green" : "gray"}>{r.online ? "ออนไลน์" : "ออฟไลน์"}</Badge>
+          {r.sub.status === "active" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.expireRiderSub(d, r.id), "ค่าบริการไรเดอร์หมดอายุ (ทดสอบ)")}>ทำให้หมดอายุ</Button>}
           <Button size="sm" variant="ghost" onClick={() => act((d) => actions.setRiderOnlineAdmin(d, r.id, !r.online))}>{r.online ? "ตั้งออฟไลน์" : "ตั้งออนไลน์"}</Button></li>))}</ul>
         <Button size="sm" variant="outline" className="mt-2" onClick={() => act((d) => d.riders.forEach((r) => (r.online = false)), "ไรเดอร์ทั้งหมดออฟไลน์ (ทดสอบไม่มีไรเดอร์)")}>ตั้งทุกคนออฟไลน์</Button>
       </CardBody></Card>
@@ -203,7 +204,9 @@ function Settings() {
         {field("commissionPercent", "ค่าบริการต่อออเดอร์ (%)", "คิดจากค่าอาหารที่ชำระสำเร็จ · ว่าง = ไม่เก็บ")}
         {field("billGraceDays", "ชำระบิลภายใน (วัน)", "นับจากวันจันทร์ที่ออกบิล")}
         {field("billMinimum", "ยอดบิลขั้นต่ำ (บาท)", "ต่ำกว่านี้ยกไปรวมสัปดาห์ถัดไป")}
-        {field("riderSignupFee", "ค่าสมัครไรเดอร์ (บาท, ครั้งเดียว)", "รวมป้ายคล้องคอ")}
+        {field("riderSignupFee", "ค่าสมัครไรเดอร์ (บาท)", "รวมเดือนแรกและป้ายคล้องคอ")}
+        {field("riderMonthlyFee", "ค่าบริการไรเดอร์/เดือน (บาท)", "เริ่มเดือนที่ 2 · หมดอายุ = ออนไลน์ไม่ได้")}
+        {field("maxItemsPerOrder", "จำนวนรายการสูงสุดต่อออเดอร์", "1 ออเดอร์ = 1 ร้าน 1 ไรเดอร์ · ว่าง = ไม่จำกัด")}
         {field("providerFeePercent", "ค่าธรรมเนียมธนาคาร/ผู้ให้บริการ (%)", "ต้องตรวจสอบกับผู้ให้บริการจริง · ค่าอาหาร: ร้านจ่าย · ค่าส่ง: บวกให้ลูกค้า")}
         {field("maxDeliveryKm", "ระยะส่งสูงสุด (กม.)")}
       </CardBody></Card>

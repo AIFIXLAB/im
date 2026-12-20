@@ -28,6 +28,8 @@ export default function DemoCart() {
   return (
     <div className="space-y-3 pb-48">
       <h1 className="text-xl font-bold">ตะกร้า · {r.name}</h1>
+      {s.settings.maxItemsPerOrder != null && (() => { const n = s.cart.lines.reduce((t, l) => t + l.qty, 0), max = s.settings.maxItemsPerOrder; return (
+        <p className={`rounded-xl p-2 text-xs ${n >= max ? "bg-warn-light" : "bg-surface text-ink-muted"}`}>{n}/{max} รายการ · 1 ออเดอร์ = 1 ร้าน 1 ไรเดอร์ สั่งได้ไม่เกิน {max} รายการ{n >= max && " — ถ้าต้องการเพิ่ม ยืนยันออเดอร์นี้ก่อนแล้วสั่งเป็นออเดอร์ใหม่"}</p>); })()}
       <Card><CardBody className="divide-y divide-line">
         {s.cart.lines.map((l) => (
           <div key={l.key} className="flex items-center gap-2 py-2 text-sm">

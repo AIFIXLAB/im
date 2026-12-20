@@ -15,7 +15,8 @@ export type DemoRole = "customer" | "merchant" | "rider" | "admin";
 export type OrderStatus =
   | "PENDING_RESTAURANT" | "SEARCHING_RIDER" | "AWAITING_FOOD_PAYMENT" | "FOOD_PAID" | "PREPARING" | "READY_FOR_PICKUP"
   | "DELIVERING" | "ARRIVED_AT_CUSTOMER" | "AWAITING_DELIVERY_PAYMENT" | "DELIVERY_PAID" | "DELIVERED" | "REJECTED" | "CANCELLED";
-export type QrType = "food" | "delivery" | "subscription" | "commission" | "rider_signup";
+export type QrType = "food" | "delivery" | "subscription" | "commission" | "rider_signup" | "rider_monthly";
+export interface Membership { status: "unpaid" | "active" | "expired"; until: number; lastReminder?: number }
 export type SignStatus = "none" | "to_make" | "delivered";
 export type QrStatus = "pending" | "paid" | "expired" | "cancelled" | "unknown";
 
@@ -25,7 +26,7 @@ export interface Restaurant {
   items: MenuItem[]; open: boolean; verification: "approved" | "pending" | "rejected";
   sub: { status: "unpaid" | "active" | "expired"; until: number; lastReminder?: number }; sign: SignStatus;
 }
-export interface Rider { id: string; name: string; lat: number; lng: number; online: boolean; approved: boolean; suspended: boolean; account: BankAccount; signupPaid: boolean; sign: SignStatus; badgeNo: string }
+export interface Rider { id: string; name: string; lat: number; lng: number; online: boolean; approved: boolean; suspended: boolean; account: BankAccount; signupPaid: boolean; sign: SignStatus; badgeNo: string; sub: Membership }
 export interface OrderLine { menuId: string; name: string; unit: number; qty: number; options: string[]; note: string }
 export interface HistoryEntry { status: OrderStatus | "NOTE"; at: number; by: DemoRole | "system"; reason?: string }
 export interface Order {
@@ -55,7 +56,7 @@ export interface CartLine extends OrderLine { key: string }
 
 export interface DemoSettings {
   riderRatePerKm: number; riderMinFee: number | null; qrExpiryMinutes: number; riderSearchTimeoutMin: number | null;
-  merchantMonthlyFee: number; commissionPercent: number | null; billGraceDays: number; billMinimum: number; riderSignupFee: number;
+  merchantMonthlyFee: number; commissionPercent: number | null; billGraceDays: number; billMinimum: number; riderSignupFee: number; riderMonthlyFee: number; maxItemsPerOrder: number | null;
   providerFeePercent: number | null; providerDown: boolean;
   maxDeliveryKm: number | null; dispatchInitialKm: number; dispatchStepKm: number; dispatchStepMin: number; dispatchMaxKm: number;
 }
@@ -94,11 +95,11 @@ export function initialState(): DemoState {
   return {
     version: 5, clockOffset: 0, seq: 10000001, billSeq: 1, billedThrough: weekStart(t),
     settings: { riderRatePerKm: 5, riderMinFee: 25, qrExpiryMinutes: 10, riderSearchTimeoutMin: 15, merchantMonthlyFee: 199,
-      commissionPercent: 1, billGraceDays: 3, billMinimum: 50, riderSignupFee: 199, providerFeePercent: null, providerDown: false, maxDeliveryKm: 8, dispatchInitialKm: 3, dispatchStepKm: 1, dispatchStepMin: 2, dispatchMaxKm: 10 },
+      commissionPercent: 1, billGraceDays: 3, billMinimum: 50, riderSignupFee: 199, riderMonthlyFee: 99, maxItemsPerOrder: 10, providerFeePercent: null, providerDown: false, maxDeliveryKm: 8, dispatchInitialKm: 3, dispatchStepKm: 1, dispatchStepMin: 2, dispatchMaxKm: 10 },
     restaurants,
     riders: [
-      ...seed.riders.map((r, i) => ({ ...r, approved: true, suspended: false, signupPaid: true, sign: "delivered" as SignStatus, badgeNo: `R-${String(i + 1).padStart(4, "0")}`, account: { bank: BANKS[(i + 3) % BANKS.length], last4: String(2000 + i * 457).slice(-4), name: r.name } })),
-      { id: "d11", name: "ไรเดอร์ใหม่ (ยังไม่ชำระค่าสมัคร)", lat: 13.713, lng: 100.409, online: false, approved: true, suspended: false, signupPaid: false, sign: "none", badgeNo: "R-0011", account: { bank: "ออมสิน", last4: "5511", name: "ไรเดอร์ใหม่" } },
+      ...seed.riders.map((r, i) => ({ ...r, approved: true, suspended: false, signupPaid: true, sign: "delivered" as SignStatus, badgeNo: `R-${String(i + 1).padStart(4, "0")}`, sub: { status: "active" as const, until: t + (25 - i) * DAY }, account: { bank: BANKS[(i + 3) % BANKS.length], last4: String(2000 + i * 457).slice(-4), name: r.name } })),
+      { id: "d11", name: "ไรเดอร์ใหม่ (ทดสอบสมัคร)", lat: 13.713, lng: 100.409, online: false, approved: true, suspended: false, signupPaid: false, sign: "none", badgeNo: "R-0011", sub: { status: "unpaid", until: t }, account: { bank: "ออมสิน", last4: "5511", name: "ไรเดอร์ใหม่" } },
     ],
     orders: [], sessions: [], refunds: [], transfers: [], commissions: [], bills: [], webhooks: [], logs: [], notices: [],
     addresses: [
@@ -128,6 +129,11 @@ export const overdueBills = (s: DemoState, rid: string) => s.bills.filter((b) =>
 export const canOrder = (s: DemoState, r: Restaurant) => r.verification === "approved" && r.open && subValid(s, r) && !overdueBills(s, r.id).length;
 /** Commission recorded but not yet on a bill (shown to the merchant as "this week so far") */
 export const unbilled = (s: DemoState, rid: string) => round2(s.commissions.filter((c) => c.restaurantId === rid && !c.billId).reduce((t, c) => t + c.amount, 0));
+export const riderSubValid = (s: DemoState, rd: Rider) => rd.sub.status === "active" && rd.sub.until > now(s);
+/** Ready to work: sign-up paid, neck badge received, monthly service fee valid */
+export const riderReady = (s: DemoState, rd: Rider) => rd.signupPaid && rd.sign === "delivered" && riderSubValid(s, rd);
+export const cartCount = (s: DemoState) => s.cart.lines.reduce((t, l) => t + l.qty, 0);
+const maxItemsMsg = (max: number) => `สั่งได้สูงสุด ${max} รายการต่อ 1 ออเดอร์ (1 ร้าน 1 ไรเดอร์) ถ้าต้องการเพิ่ม กรุณาสั่งเป็นออเดอร์ใหม่`;
 export const rider = (s: DemoState, id: string) => s.riders.find((r) => r.id === id) ?? fail("ไม่พบไรเดอร์");
 export const restaurant = (s: DemoState, id: string) => s.restaurants.find((r) => r.id === id) ?? fail("ไม่พบร้าน");
 export const order = (s: DemoState, id: string) => s.orders.find((o) => o.id === id) ?? fail("ไม่พบออเดอร์");
@@ -172,7 +178,7 @@ function openSession(s: DemoState, type: QrType, payeeType: QrSession["payeeType
   if (open && open.expiresAt > now(s)) return open; // same QR, never a second charge
   if (open) fail("QR เดิมหมดเวลาแล้ว ระบบกำลังตรวจสอบสถานะกับผู้ให้บริการ");
   const payeeAccount = payeeType === "merchant" ? accountLabel(restaurant(s, payeeId).account)
-    : payeeType === "rider" ? accountLabel(rider(s, payeeId).account) : `บัญชีบริษัท IM (${type === "commission" ? "ค่าบริการรายสัปดาห์" : type === "rider_signup" ? "ค่าสมัครไรเดอร์" : "ค่าสมาชิก"})`;
+    : payeeType === "rider" ? accountLabel(rider(s, payeeId).account) : `บัญชีบริษัท IM (${type === "commission" ? "ค่าบริการรายสัปดาห์" : type === "rider_signup" ? "ค่าสมัครไรเดอร์" : type === "rider_monthly" ? "ค่าบริการไรเดอร์รายเดือน" : "ค่าสมาชิก"})`;
   const sess: QrSession = {
     id: uid("qs"), txId: `IMTX${now(s).toString(36).toUpperCase()}${Math.floor(Math.random() * 1e4)}`, token: token(), type, orderId, restaurantId, refId,
     payeeType, payeeId, payeeAccount, amount: round2(amount), status: "pending", createdAt: now(s), expiresAt: now(s) + s.settings.qrExpiryMinutes * MIN,
@@ -257,8 +263,16 @@ function confirmPaid(s: DemoState, sess: QrSession, source: "webhook" | "provide
   if (sess.type === "rider_signup") {
     const rd = rider(s, sess.refId!);
     rd.signupPaid = true;
+    rd.sub = { status: "active", until: now(s) + 30 * DAY }; // sign-up includes the first month
     if (rd.sign === "none") { rd.sign = "to_make"; log(s, "event", `SIGN_TO_MAKE ไรเดอร์ ${rd.name} (ป้ายแขวน)`); }
-    notify(s, "rider", rd.id, "ชำระค่าสมัครสำเร็จ ออนไลน์รับงานได้แล้ว และเราจะส่งป้ายแขวนให้");
+    notify(s, "rider", rd.id, "ชำระค่าสมัครสำเร็จ (รวมค่าบริการเดือนแรก) รอรับป้ายคล้องคอแล้วออนไลน์รับงานได้");
+    return;
+  }
+  if (sess.type === "rider_monthly") {
+    const rd = rider(s, sess.refId!);
+    const start = rd.sub.status === "active" ? Math.max(now(s), rd.sub.until) : now(s);
+    rd.sub = { status: "active", until: start + 30 * DAY };
+    notify(s, "rider", rd.id, `ชำระค่าบริการรายเดือนสำเร็จ ใช้งานได้ถึง ${new Date(rd.sub.until).toLocaleDateString("th-TH")}`);
     return;
   }
   const o = order(s, sess.orderId!);
@@ -332,6 +346,17 @@ export function tick(s: DemoState): boolean {
       log(s, "event", `BILL_OVERDUE ${b.no} ${r.name} → หยุดรับออเดอร์`);
     }
   }
+  for (const rd of s.riders) {
+    if (rd.sub.status !== "active") continue;
+    if (rd.sub.until <= t) {
+      rd.sub.status = "expired"; rd.online = false; changed = true; // current job (if any) can still be finished
+      notify(s, "rider", rd.id, "ค่าบริการรายเดือนหมดอายุ ออนไลน์รับงานใหม่ไม่ได้ ชำระแล้วใช้งานต่อได้ทันที");
+      log(s, "event", `RIDER_SUB_EXPIRED ${rd.name}`);
+    } else if (rd.sub.until - t < 3 * DAY && (!rd.sub.lastReminder || t - rd.sub.lastReminder > DAY)) {
+      rd.sub.lastReminder = t; changed = true;
+      notify(s, "rider", rd.id, `ค่าบริการรายเดือนจะหมดอายุใน ${Math.ceil((rd.sub.until - t) / DAY)} วัน`);
+    }
+  }
   for (const r of s.restaurants) {
     if (r.verification !== "approved" || r.sub.status === "unpaid") continue;
     if (r.sub.status !== "expired" && r.sub.until <= t) {
@@ -351,11 +376,15 @@ export const actions = {
   addToCart(s: DemoState, restaurantId: string, line: OrderLine, replace = false) {
     if (s.cart.restaurantId && s.cart.restaurantId !== restaurantId && !replace) fail("OTHER_RESTAURANT");
     if (s.cart.restaurantId !== restaurantId) s.cart = { restaurantId, lines: [] };
+    const max = s.settings.maxItemsPerOrder;
+    if (max != null && cartCount(s) + line.qty > max) fail(maxItemsMsg(max));
     const key = `${line.menuId}|${line.options.join(",")}|${line.note}`;
     const ex = s.cart.lines.find((l) => l.key === key);
     if (ex) ex.qty = Math.min(99, ex.qty + line.qty); else s.cart.lines.push({ ...line, key });
   },
   setCartQty(s: DemoState, key: string, qty: number) {
+    const max = s.settings.maxItemsPerOrder, cur = s.cart.lines.find((l) => l.key === key)?.qty ?? 0;
+    if (max != null && qty > cur && cartCount(s) - cur + qty > max) fail(maxItemsMsg(max));
     s.cart.lines = qty <= 0 ? s.cart.lines.filter((l) => l.key !== key) : s.cart.lines.map((l) => (l.key === key ? { ...l, qty } : l));
     if (!s.cart.lines.length) s.cart.restaurantId = null;
   },
@@ -370,6 +399,7 @@ export const actions = {
       if (!m.available) fail(`${m.name} หมดชั่วคราว`);
       return { ...l, name: m.name }; // unit price re-read below
     });
+    if (s.settings.maxItemsPerOrder != null && cartCount(s) > s.settings.maxItemsPerOrder) fail(maxItemsMsg(s.settings.maxItemsPerOrder));
     const km = distanceKm(r.lat, r.lng, a.lat, a.lng);
     if (s.settings.maxDeliveryKm != null && km > s.settings.maxDeliveryKm) fail("ที่อยู่อยู่นอกระยะจัดส่ง");
     const subtotal = round2(lines.reduce((t, l) => t + l.unit * l.qty, 0));
@@ -414,6 +444,7 @@ export const actions = {
     const o = order(s, orderId);
     const rd = s.riders.find((x) => x.id === riderId) ?? fail("ไม่พบไรเดอร์");
     if (!rd.online || !rd.approved || rd.suspended) fail("ต้องออนไลน์และผ่านการอนุมัติก่อนรับงาน");
+    if (!riderReady(s, rd)) fail("ค่าบริการรายเดือนหมดอายุ กรุณาชำระก่อนรับงาน");
     if (riderActiveOrder(s, riderId)) fail("ทำงานปัจจุบันให้เสร็จก่อน");
     if (o.riderId || !(o.status === "SEARCHING_RIDER" || o.needsRider)) fail("งานนี้มีไรเดอร์รับไปแล้ว");
     o.riderId = riderId;
@@ -625,6 +656,7 @@ export const actions = {
     if (online && (!rd.approved || rd.suspended)) fail("บัญชียังไม่พร้อมรับงาน");
     if (online && !rd.signupPaid) fail("กรุณาชำระค่าสมัครไรเดอร์ก่อนออนไลน์");
     if (online && rd.sign !== "delivered") fail("รอรับป้ายคล้องคอ (บัตรไรเดอร์) ก่อนออนไลน์ — ร้านใช้ป้ายนี้ยืนยันตัวตนตอนรับอาหาร");
+    if (online && !riderSubValid(s, rd)) fail("ค่าบริการรายเดือนหมดอายุ กรุณาชำระก่อนออนไลน์");
     rd.online = online;
   },
 
@@ -633,6 +665,16 @@ export const actions = {
     if (rd.signupPaid) fail("ชำระค่าสมัครแล้ว");
     if (!rd.approved) fail("รอแอดมินตรวจเอกสารก่อน");
     return openSession(s, "rider_signup", "platform", "IM", s.settings.riderSignupFee, null, null, rd.id).id;
+  },
+
+  riderMonthlyQr(s: DemoState, riderId: string) {
+    const rd = rider(s, riderId);
+    if (!rd.signupPaid) fail("กรุณาชำระค่าสมัครก่อน");
+    return openSession(s, "rider_monthly", "platform", "IM", s.settings.riderMonthlyFee, null, null, rd.id).id;
+  },
+  expireRiderSub(s: DemoState, riderId: string) {
+    rider(s, riderId).sub.until = now(s) - 1000;
+    log(s, "admin", `TEST: ทำให้ค่าบริการไรเดอร์ ${rider(s, riderId).name} หมดอายุ`);
   },
 
   // ----- admin -----
@@ -685,7 +727,7 @@ function deliverWebhook(s: DemoState, sess: QrSession, eventId: string, signed: 
 }
 
 export function jobVisible(s: DemoState, rd: Rider, o: Order) {
-  if (!rd.online || !rd.approved || rd.suspended || riderActiveOrder(s, rd.id)) return false;
+  if (!rd.online || !rd.approved || rd.suspended || !riderReady(s, rd) || riderActiveOrder(s, rd.id)) return false;
   if (o.riderId || !(o.status === "SEARCHING_RIDER" || o.needsRider) || ["CANCELLED", "DELIVERED", "REJECTED"].includes(o.status)) return false;
   if (skipped.has(`${rd.id}:${o.id}`)) return false;
   const r = restaurant(s, o.restaurantId);
@@ -707,13 +749,13 @@ export function received(s: DemoState, who: "merchant" | "rider", ownerId: strin
 export function finance(s: DemoState) {
   const paid = (t: QrType) => s.sessions.filter((x) => x.type === t && x.status === "paid" && x.anomaly !== "PAID_AFTER_CANCEL");
   const sum = (arr: { amount: number }[]) => round2(arr.reduce((t, x) => t + x.amount, 0));
-  const subscription = sum(paid("subscription")), commission = sum(paid("commission")), riderSignup = sum(paid("rider_signup"));
+  const subscription = sum(paid("subscription")), commission = sum(paid("commission")), riderSignup = sum(paid("rider_signup")), riderMonthly = sum(paid("rider_monthly"));
   const providerFees = round2(s.transfers.filter((x) => x.payeeType === "platform").reduce((t, x) => t + x.providerFee, 0));
   const commissionOutstanding = round2(s.bills.filter((b) => b.status === "open").reduce((t, b) => t + b.amount, 0));
   const commissionUnbilled = round2(s.commissions.filter((c) => !c.billId).reduce((t, c) => t + c.amount, 0));
-  const imRevenue = round2(subscription + commission + riderSignup);
+  const imRevenue = round2(subscription + commission + riderSignup + riderMonthly);
   const signsToMake = { merchant: s.restaurants.filter((r) => r.sign === "to_make").length, rider: s.riders.filter((r) => r.sign === "to_make").length };
-  return { food: sum(paid("food")), delivery: sum(paid("delivery")), subscription, commission, riderSignup, commissionOutstanding, commissionUnbilled, providerFees,
+  return { food: sum(paid("food")), delivery: sum(paid("delivery")), subscription, commission, riderSignup, riderMonthly, commissionOutstanding, commissionUnbilled, providerFees,
     refunds: sum(s.refunds), refundsPending: sum(s.refunds.filter((r) => r.status === "pending")),
     imRevenue, imNet: round2(imRevenue - providerFees), signsToMake };
 }
