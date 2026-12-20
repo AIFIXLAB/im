@@ -6,9 +6,9 @@ import { useDemo } from "@/demo/store";
 
 const CARDS = [
   { href: "/demo/customer", title: "ลูกค้า", desc: "ค้นหาร้าน สั่งอาหาร สแกน QR ค่าอาหาร/ค่าส่ง ติดตามสถานะ", icon: UtensilsCrossed, color: "bg-info" },
-  { href: "/demo/merchant", title: "ร้านค้า", desc: "รับออเดอร์ รอยืนยันชำระ เตรียมอาหาร ตรวจ Order ID ค่าสมาชิก QR ถอนเงิน", icon: Store, color: "bg-brand" },
-  { href: "/demo/rider", title: "ไรเดอร์", desc: "ออนไลน์ รับงาน รับอาหาร เรียกเก็บค่าส่งด้วย QR ส่งมอบ ถอนเงิน", icon: Bike, color: "bg-success" },
-  { href: "/demo/admin", title: "แอดมิน", desc: "ภาพรวม ธุรกรรม QR Webhook Refund Settlement ตั้งค่า เครื่องมือทดสอบ", icon: Shield, color: "bg-ink" },
+  { href: "/demo/merchant", title: "ร้านค้า", desc: "รับออเดอร์ รอยืนยันชำระ เตรียมอาหาร ตรวจ Order ID ค่าสมาชิก QR เงินเข้าบัญชีร้านโดยตรง", icon: Store, color: "bg-brand" },
+  { href: "/demo/rider", title: "ไรเดอร์", desc: "ออนไลน์ รับงาน รับอาหาร เรียกเก็บค่าส่งด้วย QR ส่งมอบ เงินเข้าบัญชีไรเดอร์โดยตรง", icon: Bike, color: "bg-success" },
+  { href: "/demo/admin", title: "แอดมิน", desc: "ภาพรวม ธุรกรรม QR Webhook เงินเข้าบัญชี Refund ตั้งค่า เครื่องมือทดสอบ", icon: Shield, color: "bg-ink" },
 ];
 
 export default function DemoHome() {
@@ -17,7 +17,7 @@ export default function DemoHome() {
     <div className="space-y-6">
       <section className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-brand to-brand-secondary p-6 text-white">
         <h1 className="text-2xl font-bold">อิ่ม IM — โหมดสาธิตหน้าจอ</h1>
-        <p className="mt-1 max-w-xl text-white/90">ทดลองทุกบทบาทได้ในเบราว์เซอร์เดียว ไม่ต้องเชื่อม Supabase · ระบบชำระเงินแบบ Dynamic QR แยก 2 ครั้ง (ค่าอาหาร → ร้าน, ค่าส่ง → ไรเดอร์)</p>
+        <p className="mt-1 max-w-xl text-white/90">ทดลองทุกบทบาทได้ในเบราว์เซอร์เดียว ไม่ต้องเชื่อม Supabase · ระบบชำระเงินแบบ Dynamic QR แยก 2 ครั้ง (ค่าอาหารเข้าบัญชีร้าน, ค่าส่งเข้าบัญชีไรเดอร์ โดยตรง — ไม่มีกระเป๋าเงินกลาง)</p>
         <p className="mt-3 text-sm text-white/80">เคล็ดลับ: เปิดแท็บลูกค้า ร้านค้า และไรเดอร์คู่กัน ข้อมูลจะอัปเดตข้ามแท็บอัตโนมัติ</p>
         <Image src="/assets/illustrations/rider.webp" alt="" width={140} height={140} className="absolute -bottom-2 right-4 hidden opacity-95 sm:block" />
       </section>
@@ -38,7 +38,7 @@ export default function DemoHome() {
           <li><b className="text-ink">ลูกค้า</b> กด “ลูกค้าจ่าย (Webhook)” บน QR → สถานะชำระแล้ว</li>
           <li><b className="text-ink">ร้านค้า</b> เริ่มทำอาหาร → อาหารพร้อม → พิมพ์ Order ID ที่ไรเดอร์แสดง → ส่งมอบ</li>
           <li><b className="text-ink">ไรเดอร์</b> ถึงจุดส่ง → เรียกเก็บค่าส่ง (QR) → ลูกค้าจ่าย → ส่งมอบอาหาร</li>
-          <li><b className="text-ink">แอดมิน</b> ดูธุรกรรม Webhook Settlement และทดสอบ QR หมดอายุด้วย “เลื่อนเวลา”</li>
+          <li><b className="text-ink">แอดมิน</b> ดูธุรกรรม Webhook เงินเข้าบัญชีร้าน/ไรเดอร์ และทดสอบ QR หมดอายุด้วย “เลื่อนเวลา”</li>
         </ol>
         <p className="mt-3 text-xs text-ink-muted">ข้อมูลตอนนี้: {s.restaurants.length} ร้าน · {s.riders.length} ไรเดอร์ · {s.orders.length} ออเดอร์ · {s.sessions.length} QR</p>
       </section>

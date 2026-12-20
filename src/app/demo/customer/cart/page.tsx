@@ -23,6 +23,8 @@ export default function DemoCart() {
   const discount = r.id === "r1" && subtotal >= 200 ? 20 : 0;
   const d = distanceKm(r.lat, r.lng, addr.lat, addr.lng);
   let fee: number | null = null; try { fee = riderFee(s, d); } catch { fee = null; }
+  const pf = s.settings.providerFeePercent;
+  const total = fee != null && pf ? Math.ceil((fee / (1 - pf / 100)) * 100) / 100 : fee;
   return (
     <div className="space-y-3 pb-48">
       <h1 className="text-xl font-bold">ตะกร้า · {r.name}</h1>
@@ -49,7 +51,7 @@ export default function DemoCart() {
         <p className="flex items-center gap-2 font-semibold text-info"><QrCode className="h-5 w-5" />ชำระเงิน 2 ครั้งผ่าน QR (แอปธนาคาร)</p>
         <ol className="mt-1 list-decimal pl-5 text-ink-muted">
           <li>QR ค่าอาหาร <b className="text-ink">{baht(subtotal - discount)}</b> → ร้าน · สร้างเมื่อร้านรับออเดอร์และมีไรเดอร์รับงานแล้ว</li>
-          <li>QR ค่าส่ง <b className="text-ink">{fee != null ? baht(fee) : "-"}</b> → ไรเดอร์ · สร้างเมื่อไรเดอร์ถึงจุดส่ง</li>
+          <li>QR ค่าส่ง <b className="text-ink">{total != null ? baht(total, { decimals: true }) : "-"}</b> → ไรเดอร์ · สร้างเมื่อไรเดอร์ถึงจุดส่ง</li>
         </ol>
         <p className="mt-1 text-xs text-ink-muted">กดยืนยันตอนนี้ยังไม่มีการเรียกเก็บเงิน · ไม่ต้องเติม Wallet · ไม่มีค่าบริการแพลตฟอร์ม</p>
       </CardBody></Card>
@@ -57,7 +59,8 @@ export default function DemoCart() {
         <div className="mx-auto max-w-md space-y-1 text-sm">
           <div className="flex justify-between"><span className="text-ink-muted">ค่าอาหาร</span><span>{baht(subtotal)}</span></div>
           {discount > 0 && <div className="flex justify-between text-success"><span>โปรโมชั่นร้าน</span><span>-{baht(discount)}</span></div>}
-          <div className="flex justify-between"><span className="text-ink-muted">ค่าส่ง (จ่ายไรเดอร์)</span><span>{fee != null ? baht(fee) : "-"}</span></div>
+          <div className="flex justify-between"><span className="text-ink-muted">ค่าส่ง (ไรเดอร์ได้เต็ม)</span><span>{fee != null ? baht(fee) : "-"}</span></div>
+          {fee != null && total != null && total > fee && <div className="flex justify-between text-xs"><span className="text-ink-muted">ค่าธรรมเนียมธนาคาร (ไม่ใช่รายได้ IM)</span><span>{baht(total - fee, { decimals: true })}</span></div>}
           <div className="flex justify-between pb-1 text-base font-bold"><span>รวม</span><span className="text-brand">{baht(subtotal - discount + (fee ?? 0))}</span></div>
           <Button block size="lg" disabled={fee == null} onClick={() => { const id = act((x) => actions.placeOrder(x, note), "ส่งคำสั่งซื้อถึงร้านแล้ว"); if (id) router.push(`/demo/customer/orders/${id}`); }}>ยืนยันคำสั่งซื้อ</Button>
         </div>

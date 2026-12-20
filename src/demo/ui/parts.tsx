@@ -33,7 +33,7 @@ export function QrCard({ sess, showTools = true, title }: { sess: QrSession; sho
           {sess.status === "paid" && <span className="absolute inset-0 grid place-items-center"><ShieldCheck className="h-20 w-20 text-success" /></span>}
         </div>
         <p className="mt-2 text-3xl font-bold text-brand">{baht(sess.amount, { decimals: true })}</p>
-        <p className="text-xs text-ink-muted">ผู้รับเงิน: {sess.payeeType === "merchant" ? "ร้านอาหาร" : sess.payeeType === "rider" ? "ไรเดอร์" : "IM (ค่าสมาชิก)"} · Tx {sess.txId}</p>
+        <p className="text-center text-xs text-ink-muted">เข้าบัญชี: <b className="text-ink">{sess.payeeAccount}</b><br />Tx {sess.txId}</p>
         {live && <p className="mt-1 flex items-center gap-1 text-sm font-medium text-danger"><Clock className="h-4 w-4" />หมดอายุใน {Math.floor(left / 60)}:{String(left % 60).padStart(2, "0")}</p>}
         {sess.status === "pending" && left === 0 && <p className="mt-1 text-sm text-ink-muted">หมดเวลา · กำลังตรวจสอบกับผู้ให้บริการ…</p>}
         {sess.status === "unknown" && <p className="mt-1 text-center text-sm text-danger">ผู้ให้บริการขัดข้อง — ยังไม่ทราบผล ระบบจะไม่ยกเลิกและไม่เรียกเก็บซ้ำ</p>}

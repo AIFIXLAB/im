@@ -3,14 +3,14 @@ import { createContext, useCallback, useContext, useEffect, useRef, useState, ty
 import { DemoError, initialState, now, tick, type DemoState } from "./engine";
 import { useToast } from "@/components/ui/toast";
 
-const KEY = "im.demo.v3";
+const KEY = "im.demo.v5";
 type Ctx = { s: DemoState; run: <T>(fn: (draft: DemoState) => T, ok?: string) => T | undefined; reset: () => void; ready: boolean };
 const DemoCtx = createContext<Ctx | null>(null);
 
 function load(): DemoState {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const p = JSON.parse(raw) as DemoState; if (p.version === 3) return p; }
+    if (raw) { const p = JSON.parse(raw) as DemoState; if (p.version === 5) return p; }
   } catch { /* corrupted → fresh */ }
   return initialState();
 }

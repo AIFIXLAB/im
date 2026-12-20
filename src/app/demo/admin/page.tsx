@@ -1,7 +1,7 @@
 "use client";
 import { useState } from "react";
 import { useAct, useDemo } from "@/demo/store";
-import { actions, ACTIVE, finance, session, subValid, type DemoSettings } from "@/demo/engine";
+import { actions, ACTIVE, finance, overdueBills, session, subValid, unbilled, type DemoSettings, type SignStatus } from "@/demo/engine";
 import { DStatus, time } from "@/demo/ui/parts";
 import { QR_STATUS, QR_TYPE } from "@/demo/ui/labels";
 import { StatCard } from "@/components/common/page-header";
@@ -13,7 +13,7 @@ import { EmptyState } from "@/components/common/states";
 import { baht } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
 
-const TABS = ["ภาพรวม", "ออเดอร์", "ธุรกรรม QR", "Refund · Settlement · ถอนเงิน", "Webhook · Logs", "ร้าน · ไรเดอร์", "ตั้งค่า · ทดสอบ"] as const;
+const TABS = ["ภาพรวม", "ออเดอร์", "ธุรกรรม QR", "เงินเข้าบัญชี · Refund", "บิลค่าบริการ · ป้าย", "Webhook · Logs", "ร้าน · ไรเดอร์", "ตั้งค่า · ทดสอบ"] as const;
 
 export default function DemoAdmin() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("ภาพรวม");
@@ -26,7 +26,8 @@ export default function DemoAdmin() {
       {tab === "ภาพรวม" && <Overview />}
       {tab === "ออเดอร์" && <Orders />}
       {tab === "ธุรกรรม QR" && <Sessions />}
-      {tab === "Refund · Settlement · ถอนเงิน" && <Money />}
+      {tab === "เงินเข้าบัญชี · Refund" && <Money />}
+      {tab === "บิลค่าบริการ · ป้าย" && <Bills />}
       {tab === "Webhook · Logs" && <Logs />}
       {tab === "ร้าน · ไรเดอร์" && <People />}
       {tab === "ตั้งค่า · ทดสอบ" && <Settings />}
@@ -45,12 +46,15 @@ function Overview() {
         <StatCard label="ออเดอร์กำลังดำเนินการ" value={s.orders.filter((o) => ACTIVE.includes(o.status)).length} tone="blue" />
         <StatCard label="สำเร็จ / ยกเลิก" value={`${s.orders.filter((o) => o.status === "DELIVERED").length} / ${s.orders.filter((o) => ["CANCELLED", "REJECTED"].includes(o.status)).length}`} tone="purple" />
       </div>
-      <h2 className="font-semibold">รายได้ IM (เท่านั้น)</h2>
+      <h2 className="font-semibold">รายได้ IM</h2>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard label="ค่าสมาชิกร้าน" value={baht(f.subscription)} tone="green" /><StatCard label="ค่าดำเนินการถอนเงิน" value={baht(f.withdrawalFees)} tone="green" />
-        <StatCard label="ค่าธรรมเนียมผู้ให้บริการ (ต้นทุน)" value={baht(f.providerFees)} tone="red" /><StatCard label="สุทธิ" value={baht(f.imNet)} tone="green" />
+        <StatCard label="ค่าสมาชิกร้าน" value={baht(f.subscription)} tone="green" />
+        <StatCard label={`ค่าบริการ ${s.settings.commissionPercent ?? 0}% (บิลที่ชำระแล้ว)`} value={baht(f.commission, { decimals: true })} tone="green" hint={`ค้างชำระ ${baht(f.commissionOutstanding, { decimals: true })} · ยังไม่ออกบิล ${baht(f.commissionUnbilled, { decimals: true })}`} />
+        <StatCard label="ค่าสมัครไรเดอร์" value={baht(f.riderSignup)} tone="green" />
+        <StatCard label="รวมรายได้ IM" value={baht(f.imRevenue, { decimals: true })} tone="green" hint={`ค่าธรรมเนียม QR ที่ IM จ่าย ${baht(f.providerFees, { decimals: true })} · สุทธิ ${baht(f.imNet, { decimals: true })}`} />
       </div>
-      <h2 className="font-semibold">เงินผ่านระบบ (ไม่ใช่รายได้ IM)</h2>
+      <p className="text-sm">ป้ายที่ต้องจัดทำ/ส่ง: ร้าน <b>{f.signsToMake.merchant}</b> ป้ายตั้ง · ไรเดอร์ <b>{f.signsToMake.rider}</b> ป้ายคล้องคอ</p>
+      <h2 className="font-semibold">เงินที่ลูกค้าจ่ายตรงเข้าบัญชีร้าน/ไรเดอร์ (IM ไม่ได้พักเงิน)</h2>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <StatCard label="ค่าอาหาร → ร้าน" value={baht(f.food)} tone="blue" /><StatCard label="ค่าส่ง → ไรเดอร์" value={baht(f.delivery)} tone="purple" />
         <StatCard label="คืนเงินทั้งหมด" value={baht(f.refunds)} tone="red" hint={`รอดำเนินการ ${baht(f.refundsPending)}`} />
@@ -87,13 +91,13 @@ function Sessions() {
   const sel = "h-9 rounded-lg border border-line bg-white px-2 text-sm";
   return (
     <Card><CardHeader title={`ธุรกรรม QR (${list.length})`} action={<div className="flex flex-wrap gap-2">
-      <select className={sel} value={type} onChange={(e) => setType(e.target.value)}><option value="">ทุกประเภท</option><option value="food">ค่าอาหาร</option><option value="delivery">ค่าส่ง</option><option value="subscription">ค่าสมาชิก</option></select>
+      <select className={sel} value={type} onChange={(e) => setType(e.target.value)}><option value="">ทุกประเภท</option><option value="food">ค่าอาหาร</option><option value="delivery">ค่าส่ง</option><option value="subscription">ค่าสมาชิก</option><option value="commission">ค่าบริการรายสัปดาห์</option><option value="rider_signup">ค่าสมัครไรเดอร์</option></select>
       <select className={sel} value={st} onChange={(e) => setSt(e.target.value)}><option value="">ทุกสถานะ</option><option value="paid">ชำระสำเร็จ</option><option value="pending">รอชำระ</option><option value="expired">หมดอายุ</option><option value="unknown">ไม่ทราบผล (ขัดข้อง)</option><option value="cancelled">ยกเลิก</option><option value="anomaly">ผิดปกติ / ชำระซ้ำ</option></select>
       <Input className="h-9 w-52" placeholder="Order ID / Tx ID" value={q} onChange={(e) => setQ(e.target.value)} /></div>} />
       <CardBody>{!list.length ? <EmptyState title="ยังไม่มีธุรกรรม" /> : <div className="overflow-x-auto"><table className="w-full min-w-[860px] text-sm">
-        <thead className="text-left text-xs text-ink-muted"><tr><th className="py-2">Transaction ID</th><th>ประเภท</th><th>Order</th><th>ผู้รับเงิน</th><th>ยอด</th><th>สร้าง</th><th>หมดอายุ</th><th>ชำระ</th><th>สถานะ</th><th>Provider Ref</th><th /></tr></thead>
+        <thead className="text-left text-xs text-ink-muted"><tr><th className="py-2">Transaction ID</th><th>ประเภท</th><th>Order</th><th>เข้าบัญชีผู้รับ</th><th>ยอด</th><th>สร้าง</th><th>หมดอายุ</th><th>ชำระ</th><th>สถานะ</th><th>Provider Ref</th><th /></tr></thead>
         <tbody className="divide-y divide-line">{list.map((x) => (
-          <tr key={x.id}><td className="py-2 font-mono text-xs">{x.txId}</td><td>{QR_TYPE[x.type]}</td><td>{s.orders.find((o) => o.id === x.orderId)?.no ?? "-"}</td><td>{x.payeeType === "merchant" ? s.restaurants.find((r) => r.id === x.payeeId)?.name : x.payeeType === "rider" ? s.riders.find((r) => r.id === x.payeeId)?.name : "IM"}</td>
+          <tr key={x.id}><td className="py-2 font-mono text-xs">{x.txId}</td><td>{QR_TYPE[x.type]}</td><td>{s.orders.find((o) => o.id === x.orderId)?.no ?? "-"}</td><td className="text-xs">{x.payeeAccount}</td>
             <td>{baht(x.amount)}</td><td>{time(x.createdAt)}</td><td>{time(x.expiresAt)}</td><td>{time(x.paidAt)}</td>
             <td><Badge tone={QR_STATUS[x.status][1]}>{QR_STATUS[x.status][0]}</Badge>{x.anomaly && <Badge tone="red" className="ml-1">{x.anomaly}</Badge>}</td>
             <td className="font-mono text-[11px] text-ink-muted">{x.providerRef}</td>
@@ -104,21 +108,46 @@ function Sessions() {
 
 function Money() {
   const { s } = useDemo(); const act = useAct();
+  const name = (t: string, id: string) => (t === "merchant" ? s.restaurants.find((r) => r.id === id)?.name : t === "rider" ? s.riders.find((r) => r.id === id)?.name : "IM");
   return (
-    <div className="grid gap-4 lg:grid-cols-3">
-      <Card><CardHeader title="Refund" /><CardBody><ul className="divide-y divide-line text-sm">{s.refunds.map((r) => (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <Card><CardHeader title="เงินเข้าบัญชีผู้รับโดยตรง" subtitle="ไม่มีกระเป๋าเงินกลาง · IM ไม่พักเงินลูกค้า" /><CardBody><ul className="divide-y divide-line text-sm">{s.transfers.slice(0, 60).map((x) => (
+        <li key={x.id} className="flex justify-between gap-2 py-1.5"><span>{name(x.payeeType, x.payeeId)}<span className="block text-xs text-ink-muted">{x.account} · {session(s, x.sessionId)?.txId}{x.providerFee > 0 && ` · ค่าธรรมเนียม ${baht(x.providerFee, { decimals: true })} (${x.payeeType === "platform" ? "IM จ่าย" : "หักจากผู้รับ"})`}</span></span><span className="shrink-0">{baht(x.amount)} <Badge tone="green">เข้าบัญชีแล้ว</Badge></span></li>))}
+        {!s.transfers.length && <li className="text-ink-muted">ยังไม่มี</li>}</ul></CardBody></Card>
+      <Card><CardHeader title="Refund" subtitle="เงินอยู่ในบัญชีผู้รับแล้ว จึงคืนจากบัญชีนั้นผ่านผู้ให้บริการ" /><CardBody><ul className="divide-y divide-line text-sm">{s.refunds.map((r) => (
         <li key={r.id} className="py-2"><div className="flex justify-between"><b>{baht(r.amount)}</b><Badge tone={r.status === "completed" ? "green" : "yellow"}>{r.status === "completed" ? "คืนแล้ว" : "รอคืน"}</Badge></div>
-          <p className="text-xs text-ink-muted">{r.reason} · {session(s, r.sessionId)?.txId}</p>
-          {r.status === "pending" && <Button size="sm" className="mt-1" onClick={() => act((d) => actions.completeRefund(d, r.id), "คืนเงินสำเร็จ (Mock)")}>ดำเนินการคืนเงิน</Button>}</li>))}
+          <p className="text-xs text-ink-muted">{r.reason} · คืนจาก {r.from} · {session(s, r.sessionId)?.txId}</p>
+          {r.status === "pending" && <Button size="sm" className="mt-1" onClick={() => act((d) => actions.completeRefund(d, r.id), "คืนเงินสำเร็จ (Mock)")}>ยืนยันคืนเงินแล้ว</Button>}</li>))}
         {!s.refunds.length && <li className="text-ink-muted">ไม่มี</li>}</ul></CardBody></Card>
-      <Card><CardHeader title="Settlement" action={<Button size="sm" onClick={() => act((d) => actions.settleAll(d), "Settle แล้ว")}>Settle ที่ค้างทั้งหมด</Button>} /><CardBody><ul className="divide-y divide-line text-sm">{s.settlements.slice(0, 40).map((x) => (
-        <li key={x.id} className="flex justify-between py-1.5"><span>{x.payeeType === "merchant" ? s.restaurants.find((r) => r.id === x.payeeId)?.name : x.payeeType === "rider" ? s.riders.find((r) => r.id === x.payeeId)?.name : "IM"}<span className="block text-xs text-ink-muted">{session(s, x.sessionId)?.txId}{x.providerFee > 0 && ` · fee ${baht(x.providerFee)}`}</span></span><span>{baht(x.amount)} <Badge tone={x.status === "settled" ? "green" : "yellow"}>{x.status}</Badge></span></li>))}
-        {!s.settlements.length && <li className="text-ink-muted">ไม่มี</li>}</ul></CardBody></Card>
-      <Card><CardHeader title="คำขอถอนเงิน" subtitle={`ค่าดำเนินการ ${baht(s.settings.withdrawalFee)}/ครั้ง = รายได้ IM`} /><CardBody><ul className="divide-y divide-line text-sm">{s.withdrawals.map((w) => (
-        <li key={w.id} className="py-2"><div className="flex justify-between"><span>{w.who === "merchant" ? s.restaurants.find((r) => r.id === w.ownerId)?.name : s.riders.find((r) => r.id === w.ownerId)?.name} · {baht(w.amount)}</span><Badge tone={w.status === "paid" ? "green" : w.status === "pending" ? "yellow" : "red"}>{w.status}</Badge></div>
-          <p className="text-xs text-ink-muted">โอนจริง {baht(w.net)} · ค่าดำเนินการ {baht(w.fee)}</p>
-          {w.status === "pending" && <div className="mt-1 flex gap-2"><Button size="sm" onClick={() => act((d) => actions.processWithdrawal(d, w.id, true), "บันทึกโอนแล้ว")}>อนุมัติ/โอน</Button><Button size="sm" variant="ghost" onClick={() => act((d) => actions.processWithdrawal(d, w.id, false))}>ปฏิเสธ</Button></div>}</li>))}
-        {!s.withdrawals.length && <li className="text-ink-muted">ไม่มี</li>}</ul></CardBody></Card>
+    </div>
+  );
+}
+
+const SIGN: Record<SignStatus, [string, "gray" | "yellow" | "green"]> = { none: ["ยังไม่ชำระ", "gray"], to_make: ["ต้องทำ/ส่ง", "yellow"], delivered: ["ส่งแล้ว", "green"] };
+
+function Bills() {
+  const { s } = useDemo(); const act = useAct(); const nowT = Date.now() + s.clockOffset;
+  const shop = (id: string) => s.restaurants.find((r) => r.id === id)?.name;
+  return (
+    <div className="space-y-4">
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card><CardHeader title="ค่าบริการสะสม (ยังไม่ออกบิล)" subtitle={`${s.settings.commissionPercent ?? 0}% ของค่าอาหารที่ชำระสำเร็จ · ออกบิลอัตโนมัติทุกวันจันทร์ 00:00`}
+          action={<Button size="sm" variant="outline" onClick={() => act((d) => actions.runBillingNow(d), "ออกบิลแล้ว (ทดสอบ)")}>ออกบิลตอนนี้ (ทดสอบ)</Button>} /><CardBody>
+          <ul className="divide-y divide-line text-sm">{s.restaurants.filter((r) => unbilled(s, r.id) !== 0).map((r) => <li key={r.id} className="flex justify-between py-1.5"><span>{r.name}</span><b>{baht(unbilled(s, r.id), { decimals: true })}</b></li>)}
+            {!s.restaurants.some((r) => unbilled(s, r.id) !== 0) && <li className="text-ink-muted">ไม่มี</li>}</ul></CardBody></Card>
+        <Card><CardHeader title="บิลทั้งหมด" subtitle={`ชำระภายใน ${s.settings.billGraceDays} วัน · เลยกำหนด = ร้านหยุดรับออเดอร์ใหม่`} /><CardBody>
+          <ul className="divide-y divide-line text-sm">{s.bills.map((b) => <li key={b.id} className="flex items-center gap-2 py-1.5"><span className="flex-1"><b>{b.no}</b> · {shop(b.restaurantId)}<span className="block text-xs text-ink-muted">{b.orders} ออเดอร์ · ครบกำหนด {new Date(b.dueAt).toLocaleDateString("th-TH")}</span></span>
+            <b>{baht(b.amount, { decimals: true })}</b><Badge tone={b.status === "paid" ? "green" : b.dueAt <= nowT ? "red" : "yellow"}>{b.status === "paid" ? "ชำระแล้ว" : b.dueAt <= nowT ? "เลยกำหนด" : "รอชำระ"}</Badge></li>)}
+            {!s.bills.length && <li className="text-ink-muted">ยังไม่มีบิล</li>}</ul></CardBody></Card>
+      </div>
+      <div className="grid gap-4 lg:grid-cols-2">
+        <Card><CardHeader title="ป้ายตั้งจุดรับของ (ร้าน)" subtitle="ร้านได้รับเมื่อชำระค่าสมาชิกเดือนแรก" /><CardBody><ul className="divide-y divide-line text-sm">{s.restaurants.map((r) => (
+          <li key={r.id} className="flex items-center gap-2 py-1.5"><span className="flex-1">{r.name}</span><Badge tone={SIGN[r.sign][1]}>{SIGN[r.sign][0]}</Badge>
+            {r.sign === "to_make" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.markSign(d, "merchant", r.id), "บันทึกส่งป้ายแล้ว")}>ส่งแล้ว</Button>}</li>))}</ul></CardBody></Card>
+        <Card><CardHeader title="ป้ายคล้องคอ / บัตรไรเดอร์" subtitle="ไรเดอร์ต้องได้รับก่อนออนไลน์ · ร้านใช้ตรวจตอนรับอาหาร" /><CardBody><ul className="divide-y divide-line text-sm">{s.riders.map((r) => (
+          <li key={r.id} className="flex items-center gap-2 py-1.5"><span className="flex-1">{r.name}<span className="block text-xs text-ink-muted">รหัส {r.badgeNo} · ค่าสมัคร {r.signupPaid ? "ชำระแล้ว" : "ยังไม่ชำระ"}</span></span><Badge tone={SIGN[r.sign][1]}>{SIGN[r.sign][0]}</Badge>
+            {r.sign === "to_make" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.markSign(d, "rider", r.id), "บันทึกส่งป้ายแล้ว")}>ส่งแล้ว</Button>}</li>))}</ul></CardBody></Card>
+      </div>
     </div>
   );
 }
@@ -143,10 +172,10 @@ function People() {
   return (
     <div className="grid gap-4 lg:grid-cols-2">
       <Card><CardHeader title="ร้านค้า" /><CardBody><ul className="divide-y divide-line text-sm">{s.restaurants.map((r) => (
-        <li key={r.id} className="flex flex-wrap items-center gap-2 py-2"><span className="flex-1"><b>{r.name}</b><span className="block text-xs text-ink-muted">สมาชิก: {r.sub.status} ถึง {new Date(r.sub.until).toLocaleDateString("th-TH")}</span></span>
+        <li key={r.id} className="flex flex-wrap items-center gap-2 py-2"><span className="flex-1"><b>{r.name}</b><span className="block text-xs text-ink-muted">สมาชิก: {r.sub.status === "unpaid" ? "ยังไม่ชำระ" : `${r.sub.status} ถึง ${new Date(r.sub.until).toLocaleDateString("th-TH")}`}{overdueBills(s, r.id).length > 0 && " · บิลเลยกำหนด"}</span></span>
           <Badge tone={r.verification === "approved" ? "green" : r.verification === "pending" ? "yellow" : "red"}>{r.verification}</Badge>
-          {r.verification === "pending" && <><Button size="sm" onClick={() => act((d) => actions.approveRestaurant(d, r.id, true, ""), "อนุมัติร้านแล้ว · เริ่มทดลองใช้")}>อนุมัติ</Button><Button size="sm" variant="ghost" onClick={() => act((d) => actions.approveRestaurant(d, r.id, false, "เอกสารไม่ครบ"))}>ไม่อนุมัติ</Button></>}
-          {r.verification === "approved" && r.sub.status !== "expired" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.expireSubscription(d, r.id), "สมาชิกหมดอายุ (ทดสอบ)")}>ทำให้หมดอายุ</Button>}</li>))}</ul></CardBody></Card>
+          {r.verification === "pending" && <><Button size="sm" onClick={() => act((d) => actions.approveRestaurant(d, r.id, true, ""), "อนุมัติร้านแล้ว · รอร้านชำระค่าสมาชิกเดือนแรก")}>อนุมัติ</Button><Button size="sm" variant="ghost" onClick={() => act((d) => actions.approveRestaurant(d, r.id, false, "เอกสารไม่ครบ"))}>ไม่อนุมัติ</Button></>}
+          {r.verification === "approved" && r.sub.status === "active" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.expireSubscription(d, r.id), "สมาชิกหมดอายุ (ทดสอบ)")}>ทำให้หมดอายุ</Button>}</li>))}</ul></CardBody></Card>
       <Card><CardHeader title="ไรเดอร์" /><CardBody><ul className="divide-y divide-line text-sm">{s.riders.map((r) => (
         <li key={r.id} className="flex items-center gap-2 py-2"><span className="flex-1">{r.name}</span><Badge tone={r.online ? "green" : "gray"}>{r.online ? "ออนไลน์" : "ออฟไลน์"}</Badge>
           <Button size="sm" variant="ghost" onClick={() => act((d) => actions.setRiderOnlineAdmin(d, r.id, !r.online))}>{r.online ? "ตั้งออฟไลน์" : "ตั้งออนไลน์"}</Button></li>))}</ul>
@@ -170,9 +199,12 @@ function Settings() {
         {field("riderMinFee", "ค่ารอบขั้นต่ำ (บาท)", "ค่าทดสอบ — รออนุมัติ · ว่าง = ระบบไม่รับออเดอร์")}
         {field("riderRatePerKm", "ค่ารอบต่อกิโลเมตร (บาท)")}
         {field("riderSearchTimeoutMin", "ยกเลิกเมื่อไม่มีไรเดอร์ภายใน (นาที)")}
-        {field("withdrawalFee", "ค่าดำเนินการถอนเงิน (บาท)")}
-        {field("merchantMonthlyFee", "ค่าสมาชิกร้าน/เดือน (บาท)")}
-        {field("providerFeePercent", "ค่าธรรมเนียมผู้ให้บริการ (%)", "ต้องตรวจสอบกับผู้ให้บริการจริง · ต้นทุน IM")}
+        {field("merchantMonthlyFee", "ค่าสมาชิกร้าน/เดือน (บาท)", "ชำระตั้งแต่สมัคร ไม่มีช่วงทดลอง")}
+        {field("commissionPercent", "ค่าบริการต่อออเดอร์ (%)", "คิดจากค่าอาหารที่ชำระสำเร็จ · ว่าง = ไม่เก็บ")}
+        {field("billGraceDays", "ชำระบิลภายใน (วัน)", "นับจากวันจันทร์ที่ออกบิล")}
+        {field("billMinimum", "ยอดบิลขั้นต่ำ (บาท)", "ต่ำกว่านี้ยกไปรวมสัปดาห์ถัดไป")}
+        {field("riderSignupFee", "ค่าสมัครไรเดอร์ (บาท, ครั้งเดียว)", "รวมป้ายคล้องคอ")}
+        {field("providerFeePercent", "ค่าธรรมเนียมธนาคาร/ผู้ให้บริการ (%)", "ต้องตรวจสอบกับผู้ให้บริการจริง · ค่าอาหาร: ร้านจ่าย · ค่าส่ง: บวกให้ลูกค้า")}
         {field("maxDeliveryKm", "ระยะส่งสูงสุด (กม.)")}
       </CardBody></Card>
       <Card><CardHeader title="เครื่องมือทดสอบ" /><CardBody className="space-y-3 text-sm">

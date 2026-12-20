@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { AlertTriangle, ClipboardCheck } from "lucide-react";
 import { useAct, useDemo } from "@/demo/store";
-import { actions, canOrder, session, subValid, type Order } from "@/demo/engine";
+import { actions, canOrder, overdueBills, session, subValid, type Order } from "@/demo/engine";
 import { MerchantBar } from "@/demo/ui/merchant-bar";
 import { DStatus, NoticeList, time } from "@/demo/ui/parts";
 import { StatCard } from "@/components/common/page-header";
@@ -28,14 +28,15 @@ export default function DemoMerchant() {
   return (
     <div>
       <MerchantBar />
-      {!subValid(s, r) && <div className="mb-3 flex items-center gap-2 rounded-2xl bg-danger-light p-3 text-sm text-danger"><AlertTriangle className="h-5 w-5" />สมาชิกหมดอายุ ร้านปิดชั่วคราว ข้อมูลยังอยู่ครบ — ชำระค่าสมาชิกที่แท็บ “การเงิน/สมาชิก”</div>}
+      {!subValid(s, r) && <div className="mb-3 flex items-center gap-2 rounded-2xl bg-danger-light p-3 text-sm text-danger"><AlertTriangle className="h-5 w-5" />{r.sub.status === "unpaid" ? "ร้านยังไม่เปิดใช้งาน — ชำระค่าสมาชิกเดือนแรก" : "สมาชิกหมดอายุ ร้านปิดชั่วคราว ข้อมูลยังอยู่ครบ — ชำระค่าสมาชิก"}ที่แท็บ “การเงิน/สมาชิก”</div>}
+      {overdueBills(s, r.id).length > 0 && <div className="mb-3 flex items-center gap-2 rounded-2xl bg-danger-light p-3 text-sm text-danger"><AlertTriangle className="h-5 w-5" />มีบิลค่าบริการเลยกำหนด ร้านหยุดรับออเดอร์ใหม่ชั่วคราว — ชำระที่แท็บ “การเงิน/สมาชิก” แล้วเปิดได้ทันที</div>}
       <div className="grid gap-3 md:grid-cols-4">
         <Card className="md:col-span-1"><CardBody>
           <p className="font-bold">{r.name}</p>
-          <div className="mt-1 flex flex-wrap gap-1"><Badge tone={canOrder(s, r) ? "green" : "gray"}>{canOrder(s, r) ? "เปิดรับออเดอร์" : "ปิด"}</Badge><Badge tone={r.sub.status === "expired" ? "red" : "yellow"}>{r.sub.status === "trial" ? "ทดลองใช้" : r.sub.status === "active" ? "สมาชิก" : "หมดอายุ"}</Badge></div>
+          <div className="mt-1 flex flex-wrap gap-1"><Badge tone={canOrder(s, r) ? "green" : "gray"}>{canOrder(s, r) ? "เปิดรับออเดอร์" : "ปิด"}</Badge><Badge tone={r.sub.status === "active" ? "blue" : "red"}>{r.sub.status === "unpaid" ? "ยังไม่ชำระ" : r.sub.status === "active" ? "สมาชิก" : "หมดอายุ"}</Badge></div>
           <Button className="mt-3" block variant={r.open ? "outline" : "success"} onClick={() => act((d) => actions.setOpen(d, r.id, !r.open), r.open ? "ปิดร้านแล้ว" : "เปิดร้านแล้ว")}>{r.open ? "ปิดร้าน" : "เปิดร้าน"}</Button>
         </CardBody></Card>
-        <StatCard label="ยอดขายสำเร็จ" value={baht(done.reduce((t, o) => t + o.foodAmount, 0))} hint="ไม่มี GP · เงินเข้าบัญชีร้านโดยตรง" />
+        <StatCard label="ยอดขายสำเร็จ" value={baht(done.reduce((t, o) => t + o.foodAmount, 0))} hint={`ค่าบริการ ${s.settings.commissionPercent ?? 0}% · เงินเข้าบัญชีร้านโดยตรง`} />
         <StatCard label="ออเดอร์ทั้งหมด" value={mine.length} tone="blue" />
         <StatCard label="ยกเลิก/ปฏิเสธ" value={mine.filter((o) => ["CANCELLED", "REJECTED"].includes(o.status)).length} tone="red" />
       </div>
@@ -58,7 +59,7 @@ export default function DemoMerchant() {
 
 function OrderCard({ o }: { o: Order }) {
   const { s } = useDemo(); const act = useAct();
-  const [prep, setPrep] = useState("15"); const [no, setNo] = useState("");
+  const [prep, setPrep] = useState("15"); const [no, setNo] = useState(""); const [badge, setBadge] = useState(false);
   const food = session(s, o.foodSessionId);
   const rider = s.riders.find((x) => x.id === o.riderId);
   return (
@@ -66,7 +67,7 @@ function OrderCard({ o }: { o: Order }) {
       <div className="flex items-center justify-between"><b>#{o.no}</b><DStatus status={o.status} /></div>
       {o.lines.map((l, i) => <p key={i}>{l.qty}x {l.name}{l.options.length > 0 && <span className="text-xs text-ink-muted"> ({l.options.join(", ")})</span>}{l.note && <span className="block text-xs text-warn">“{l.note}”</span>}</p>)}
       <p className="border-t border-line pt-1">ค่าอาหาร (ร้านได้รับเต็ม): <b>{baht(o.foodAmount)}</b></p>
-      {rider && <p className="text-xs text-ink-muted">ไรเดอร์: {rider.name}</p>}
+      {rider && <p className="text-xs text-ink-muted">ไรเดอร์: {rider.name} · บัตร {rider.badgeNo}</p>}
       {o.needsRider && <Badge tone="orange">ไรเดอร์ยกเลิก · กำลังหาคนใหม่</Badge>}
       {o.status === "PENDING_RESTAURANT" && <>
         <div className="flex items-center gap-2"><span className="text-xs">เวลาเตรียม</span><Input className="h-9 w-20" type="number" value={prep} onChange={(e) => setPrep(e.target.value)} />นาที</div>
@@ -79,9 +80,11 @@ function OrderCard({ o }: { o: Order }) {
       {o.status === "FOOD_PAID" && <Button size="sm" block onClick={() => act((d) => actions.merchantPrepare(d, o.id), "เริ่มเตรียมอาหาร")}><ClipboardCheck className="h-4 w-4" />ยืนยันชำระแล้ว · เริ่มทำอาหาร</Button>}
       {o.status === "PREPARING" && <Button size="sm" variant="success" block onClick={() => act((d) => actions.merchantReady(d, o.id), "แจ้งไรเดอร์แล้ว")}>อาหารพร้อมรับ</Button>}
       {o.status === "READY_FOR_PICKUP" && (o.riderId ? <>
-        <p className="text-xs">ตรวจ Order ID บนมือถือไรเดอร์ แล้วพิมพ์ที่นี่</p>
+        <div className="rounded-lg bg-surface p-2 text-xs"><p className="font-semibold">1. ตรวจป้ายคล้องคอไรเดอร์</p><p>ต้องเป็น <b>{rider?.name}</b> · รหัสบัตร <b>{rider?.badgeNo}</b></p>
+          <label className="mt-1 flex items-center gap-2"><input type="checkbox" checked={badge} onChange={(e) => setBadge(e.target.checked)} />ป้ายคล้องคอตรงกับข้อมูลนี้</label></div>
+        <p className="text-xs font-semibold">2. ตรวจ Order ID บนมือถือไรเดอร์ แล้วพิมพ์ที่นี่</p>
         <div className="flex gap-2"><Input className="h-9" placeholder={`เช่น ${o.no}`} value={no} onChange={(e) => setNo(e.target.value)} />
-          <Button size="sm" onClick={() => act((d) => actions.merchantHandover(d, o.id, no), "ส่งมอบให้ไรเดอร์แล้ว")}>ส่งมอบ</Button></div></>
+          <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={() => act((d) => actions.merchantHandover(d, o.id, no, badge), "ส่งมอบให้ไรเดอร์แล้ว")}>ส่งมอบ</Button></div></>
         : <p className="text-xs text-warn">รอไรเดอร์คนใหม่มารับ</p>)}
       {["SEARCHING_RIDER", "AWAITING_FOOD_PAYMENT", "FOOD_PAID", "PREPARING", "READY_FOR_PICKUP"].includes(o.status) &&
         <button className="text-xs text-ink-muted underline" onClick={() => { const r = prompt(food?.status === "paid" ? "เหตุผลที่ยกเลิก (ลูกค้าจะได้รับเงินคืน)" : "เหตุผลที่ยกเลิก"); if (r) act((d) => actions.cancel(d, o.id, "merchant", r), "ยกเลิกแล้ว"); }}>ยกเลิกออเดอร์</button>}

@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { MapPin, Navigation, Store, Wallet } from "lucide-react";
+import { BadgeCheck, MapPin, Navigation, Store, Wallet } from "lucide-react";
 import { useAct, useDemo } from "@/demo/store";
 import { actions, distanceKm, jobVisible, riderActiveOrder, session } from "@/demo/engine";
 import { DStatus, NoticeList, QrCard } from "@/demo/ui/parts";
@@ -30,10 +30,10 @@ export default function DemoRider() {
       <div className="grid grid-cols-3 gap-2 text-center">
         <div className="rounded-2xl bg-white p-3 shadow-card"><p className="text-xs text-ink-muted">รายได้</p><b>{baht(done.reduce((t, o) => t + o.riderFee, 0))}</b></div>
         <div className="rounded-2xl bg-white p-3 shadow-card"><p className="text-xs text-ink-muted">งานสำเร็จ</p><b>{done.length}</b></div>
-        <Link href="/demo/rider/earnings" className="rounded-2xl bg-white p-3 shadow-card"><Wallet className="mx-auto h-4 w-4 text-brand" /><b className="text-sm text-brand">ถอนเงิน</b></Link>
+        <Link href="/demo/rider/earnings" className="rounded-2xl bg-white p-3 shadow-card"><Wallet className="mx-auto h-4 w-4 text-brand" /><b className="text-sm text-brand">รายได้เข้าบัญชี</b></Link>
       </div>
       <NoticeList role="rider" targetId={rd.id} />
-      {job ? <CurrentJob id={job.id} /> : !rd.online ? <EmptyState title="คุณออฟไลน์อยู่" description="เปิดออนไลน์เมื่อพร้อม ระบบไม่บังคับรับงาน" /> : (
+      {!rd.signupPaid || rd.sign !== "delivered" ? <SignupGate /> : job ? <CurrentJob id={job.id} /> : !rd.online ? <EmptyState title="คุณออฟไลน์อยู่" description="เปิดออนไลน์เมื่อพร้อม ระบบไม่บังคับรับงาน" /> : (
         <>
           <h2 className="font-bold">งานใหม่ใกล้คุณ</h2>
           {!jobs.length ? <EmptyState title="ยังไม่มีงาน" description="งานจะขึ้นเมื่อร้านกดรับออเดอร์ · รัศมีขยายอัตโนมัติถ้าไม่มีคนรับ" /> : jobs.map((o) => {
@@ -56,6 +56,26 @@ export default function DemoRider() {
   );
 }
 
+function SignupGate() {
+  const { s } = useDemo(); const act = useAct();
+  const rd = s.riders.find((x) => x.id === s.actingRiderId)!;
+  const qr = s.sessions.find((x) => x.type === "rider_signup" && x.refId === rd.id && (x.status === "pending" || x.status === "unknown"));
+  return (
+    <Card><CardBody className="space-y-3 text-sm">
+      <p className="font-bold">เปิดใช้งานบัญชีไรเดอร์</p>
+      <p>ค่าสมัครครั้งเดียว <b>{baht(s.settings.riderSignupFee)}</b> — ได้ป้ายคล้องคอ (บัตรไรเดอร์) สำหรับแสดงให้ร้านตรวจตอนรับอาหาร · ไม่มีรายเดือน ไม่หักค่ารอบ</p>
+      <ol className="space-y-1 text-xs">
+        <li>{rd.signupPaid ? "✅" : "①"} ชำระค่าสมัคร</li>
+        <li>{rd.sign === "delivered" ? "✅" : "②"} รับป้ายคล้องคอ (รหัส {rd.badgeNo}) {rd.sign === "to_make" && <Badge tone="yellow">กำลังจัดทำ / รอส่ง</Badge>}</li>
+        <li>③ ออนไลน์รับงานได้</li>
+      </ol>
+      {!rd.signupPaid && (qr ? <QrCard sess={qr} title="QR ค่าสมัครไรเดอร์ (จ่ายให้ IM)" /> :
+        <Button block onClick={() => act((d) => actions.riderSignupQr(d, rd.id), "สร้าง QR ค่าสมัครแล้ว")}>ชำระค่าสมัคร · สร้าง QR {baht(s.settings.riderSignupFee)}</Button>)}
+      {rd.signupPaid && <p className="rounded-lg bg-info-light p-2 text-xs text-info">ชำระแล้ว รอรับป้ายคล้องคอจากทีมงาน IM แล้วจึงออนไลน์ได้</p>}
+    </CardBody></Card>
+  );
+}
+
 function CurrentJob({ id }: { id: string }) {
   const { s } = useDemo(); const act = useAct();
   const o = s.orders.find((x) => x.id === id)!;
@@ -75,11 +95,12 @@ function CurrentJob({ id }: { id: string }) {
         <p>ค่าส่ง (จ่ายให้คุณโดยตรง): <b className="text-brand">{baht(o.deliveryAmount)}</b></p>
       </CardBody></Card>
       {o.status === "AWAITING_FOOD_PAYMENT" && <p className="rounded-xl bg-warn-light p-3 text-sm">รอลูกค้าชำระ QR ค่าอาหาร — ร้านจะเริ่มทำอาหารเมื่อยืนยันการชำระแล้ว</p>}
-      {["FOOD_PAID", "PREPARING"].includes(o.status) && <p className="rounded-xl bg-info-light p-3 text-sm text-info">ลูกค้าชำระแล้ว ร้านกำลังทำอาหาร เดินทางไปร้านได้</p>}
+      {["FOOD_PAID", "PREPARING"].includes(o.status) && <p className="rounded-xl bg-info-light p-3 text-sm text-info">ลูกค้าชำระแล้ว ร้านกำลังทำอาหาร เดินทางไปร้านได้ · มองหาป้ายตั้งจุดรับของ IM หน้าร้าน</p>}
       {o.status === "READY_FOR_PICKUP" && (
         <div className="rounded-2xl bg-ink p-5 text-center text-white">
           <p className="text-sm text-white/70">แสดง Order ID ให้ร้านตรวจ</p><p className="mt-1 text-4xl font-bold tracking-wider">{o.no}</p>
-          <p className="mt-2 text-xs text-white/70">ร้านพิมพ์ Order ID เพื่อยืนยันส่งมอบอาหาร</p>
+          <p className="mt-2 flex items-center justify-center gap-1 text-xs text-white/80"><BadgeCheck className="h-4 w-4" />คล้องป้ายบัตรไรเดอร์ให้ร้านเห็น · รหัส {s.riders.find((x) => x.id === o.riderId)?.badgeNo}</p>
+          <p className="mt-1 text-xs text-white/70">ร้านตรวจป้ายคล้องคอและพิมพ์ Order ID เพื่อยืนยันส่งมอบอาหาร</p>
         </div>
       )}
       {o.status === "DELIVERING" && <Button block size="lg" onClick={() => act((d) => actions.riderArrived(d, o.id), "ถึงจุดส่งแล้ว")}>ถึงจุดส่งลูกค้าแล้ว</Button>}
