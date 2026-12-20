@@ -1,0 +1,615 @@
+/**
+ * IM DEMO ENGINE — runs entirely in the browser (no Supabase, no server state).
+ * Implements the business rules of the QR Payment Spec V1.0 so screens can be tested on Vercel alone:
+ *   order → merchant accepts → rider accepts → FOOD QR → paid (verified) → prepare → ready → pickup (Order ID check)
+ *   → rider arrives → DELIVERY QR → paid (verified) → handover → DELIVERED → settlement
+ * The "payment provider" here is a mock. QR payloads are NOT real PromptPay codes, so no real money can move.
+ */
+import seed from "./seed-data.json";
+
+export type DemoRole = "customer" | "merchant" | "rider" | "admin";
+export type OrderStatus =
+  | "PENDING_RESTAURANT" | "SEARCHING_RIDER" | "AWAITING_FOOD_PAYMENT" | "FOOD_PAID" | "PREPARING" | "READY_FOR_PICKUP"
+  | "DELIVERING" | "ARRIVED_AT_CUSTOMER" | "AWAITING_DELIVERY_PAYMENT" | "DELIVERY_PAID" | "DELIVERED" | "REJECTED" | "CANCELLED";
+export type QrType = "food" | "delivery" | "subscription";
+export type QrStatus = "pending" | "paid" | "expired" | "cancelled" | "unknown";
+
+export interface MenuItem { id: string; name: string; price: number; image: string; available: boolean }
+export interface Restaurant {
+  id: string; name: string; description: string; categories: string[]; lat: number; lng: number; cover: string; rating: number; ratingCount: number;
+  items: MenuItem[]; open: boolean; verification: "approved" | "pending" | "rejected";
+  sub: { status: "trial" | "active" | "expired"; until: number; lastReminder?: number };
+}
+export interface Rider { id: string; name: string; lat: number; lng: number; online: boolean; approved: boolean; suspended: boolean }
+export interface OrderLine { menuId: string; name: string; unit: number; qty: number; options: string[]; note: string }
+export interface HistoryEntry { status: OrderStatus | "NOTE"; at: number; by: DemoRole | "system"; reason?: string }
+export interface Order {
+  id: string; no: string; restaurantId: string; riderId: string | null; status: OrderStatus; lines: OrderLine[];
+  foodSubtotal: number; foodDiscount: number; foodAmount: number; riderFee: number; deliveryAmount: number; distanceKm: number;
+  address: string; addressLat: number; addressLng: number; note: string; prepMinutes: number;
+  placedAt: number; dispatchAt: number | null; needsRider: boolean; issue: string | null; cancelReason: string | null;
+  foodSessionId: string | null; deliverySessionId: string | null; history: HistoryEntry[]; reviewed: boolean;
+}
+export interface QrSession {
+  id: string; txId: string; token: string; type: QrType; orderId: string | null; restaurantId: string | null;
+  payeeType: "merchant" | "rider" | "platform"; payeeId: string; amount: number; status: QrStatus; createdAt: number; expiresAt: number;
+  paidAt: number | null; providerRef: string; payload: string; anomaly: string | null; paymentsAtProvider: number; webhookReceived: boolean;
+}
+export interface Refund { id: string; sessionId: string; orderId: string | null; amount: number; reason: string; status: "pending" | "completed"; at: number }
+export interface Settlement { id: string; sessionId: string; payeeType: "merchant" | "rider" | "platform"; payeeId: string; amount: number; providerFee: number; status: "pending" | "settled"; at: number }
+export interface Withdrawal { id: string; who: "merchant" | "rider"; ownerId: string; amount: number; fee: number; net: number; status: "pending" | "paid" | "rejected"; at: number }
+export interface Webhook { id: string; eventId: string; txId: string; event: string; signatureValid: boolean; duplicate: boolean; result: string; at: number }
+export interface LogEntry { id: string; at: number; kind: "payment" | "admin" | "event" | "error"; text: string; ref?: string }
+export interface Notice { id: string; role: DemoRole; targetId: string; text: string; at: number; orderId?: string; read: boolean }
+export interface Address { id: string; label: string; line: string; lat: number; lng: number }
+export interface CartLine extends OrderLine { key: string }
+
+export interface DemoSettings {
+  riderRatePerKm: number; riderMinFee: number | null; qrExpiryMinutes: number; riderSearchTimeoutMin: number | null;
+  withdrawalFee: number; merchantMonthlyFee: number; trialDays: number; providerFeePercent: number | null; providerDown: boolean;
+  maxDeliveryKm: number | null; dispatchInitialKm: number; dispatchStepKm: number; dispatchStepMin: number; dispatchMaxKm: number;
+}
+export interface DemoState {
+  version: 3; clockOffset: number; seq: number;
+  settings: DemoSettings; restaurants: Restaurant[]; riders: Rider[]; orders: Order[]; sessions: QrSession[];
+  refunds: Refund[]; settlements: Settlement[]; withdrawals: Withdrawal[]; webhooks: Webhook[]; logs: LogEntry[]; notices: Notice[];
+  addresses: Address[]; selectedAddressId: string; cart: { restaurantId: string | null; lines: CartLine[] };
+  favorites: string[]; actingRestaurantId: string; actingRiderId: string;
+}
+
+export class DemoError extends Error {}
+const fail = (msg: string): never => { throw new DemoError(msg); };
+
+export const DAY = 86_400_000;
+export const MIN = 60_000;
+export const now = (s: DemoState) => Date.now() + s.clockOffset;
+
+// ---------- seed ----------
+export function initialState(): DemoState {
+  const t = Date.now();
+  const restaurants: Restaurant[] = seed.restaurants.map((r, i) => ({
+    ...r, items: r.items.map((m) => ({ ...m, available: true })), open: i !== 9, verification: "approved",
+    sub: i === 2 ? { status: "active", until: t + 21 * DAY } : { status: "trial", until: t + (30 - i) * DAY },
+  }));
+  restaurants.push({ id: "r11", name: "ร้านใหม่รอตรวจ", description: "ร้านสมัครใหม่ (รอแอดมินอนุมัติ)", categories: ["thai"], lat: 13.714, lng: 100.408,
+    cover: "/assets/illustrations/shop.webp", rating: 0, ratingCount: 0, items: [], open: false, verification: "pending", sub: { status: "trial", until: t } });
+  return {
+    version: 3, clockOffset: 0, seq: 10000001,
+    settings: { riderRatePerKm: 5, riderMinFee: 25, qrExpiryMinutes: 10, riderSearchTimeoutMin: 15, withdrawalFee: 20, merchantMonthlyFee: 399,
+      trialDays: 30, providerFeePercent: null, providerDown: false, maxDeliveryKm: 8, dispatchInitialKm: 3, dispatchStepKm: 1, dispatchStepMin: 2, dispatchMaxKm: 10 },
+    restaurants,
+    riders: seed.riders.map((r) => ({ ...r, approved: true, suspended: false })),
+    orders: [], sessions: [], refunds: [], settlements: [], withdrawals: [], webhooks: [], logs: [], notices: [],
+    addresses: [
+      { id: "a1", label: "บ้าน", line: "ซอยเพชรเกษม 63 แขวงบางแค (บ้านเลขที่ 99)", lat: 13.718, lng: 100.414 },
+      { id: "a2", label: "ที่ทำงาน", line: "ถนนกาญจนาภิเษก บางแค ตึก A ชั้น 3", lat: 13.702, lng: 100.4 },
+    ],
+    selectedAddressId: "a1", cart: { restaurantId: null, lines: [] }, favorites: [], actingRestaurantId: "r1", actingRiderId: "d1",
+  };
+}
+
+// ---------- helpers ----------
+const uid = (p: string) => `${p}_${Math.random().toString(36).slice(2, 10)}`;
+const token = () => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, "0")).join("");
+const round2 = (n: number) => Math.round(n * 100) / 100;
+
+export function distanceKm(lat1: number, lng1: number, lat2: number, lng2: number) {
+  const r = (d: number) => (d * Math.PI) / 180;
+  const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lng2 - lng1) / 2) ** 2;
+  return round2(6371 * 2 * Math.asin(Math.sqrt(a)));
+}
+export function riderFee(s: DemoState, km: number) {
+  if (s.settings.riderMinFee == null) fail("ยังไม่ได้กำหนดค่ารอบขั้นต่ำ (ตั้งได้ที่ Admin → ตั้งค่า)");
+  return Math.max(round2(km * s.settings.riderRatePerKm), s.settings.riderMinFee!);
+}
+export const subValid = (s: DemoState, r: Restaurant) => r.sub.status !== "expired" && r.sub.until > now(s);
+export const canOrder = (s: DemoState, r: Restaurant) => r.verification === "approved" && r.open && subValid(s, r);
+export const restaurant = (s: DemoState, id: string) => s.restaurants.find((r) => r.id === id) ?? fail("ไม่พบร้าน");
+export const order = (s: DemoState, id: string) => s.orders.find((o) => o.id === id) ?? fail("ไม่พบออเดอร์");
+export const session = (s: DemoState, id: string | null) => (id ? s.sessions.find((x) => x.id === id) ?? null : null);
+
+const RIDER_BUSY: OrderStatus[] = ["AWAITING_FOOD_PAYMENT", "FOOD_PAID", "PREPARING", "READY_FOR_PICKUP", "DELIVERING", "ARRIVED_AT_CUSTOMER", "AWAITING_DELIVERY_PAYMENT", "DELIVERY_PAID"];
+export const ACTIVE: OrderStatus[] = ["PENDING_RESTAURANT", "SEARCHING_RIDER", ...RIDER_BUSY];
+export const riderActiveOrder = (s: DemoState, riderId: string) => s.orders.find((o) => o.riderId === riderId && RIDER_BUSY.includes(o.status)) ?? null;
+
+function log(s: DemoState, kind: LogEntry["kind"], text: string, ref?: string) {
+  s.logs.unshift({ id: uid("log"), at: now(s), kind, text, ref });
+  if (s.logs.length > 400) s.logs.length = 400;
+}
+function notify(s: DemoState, role: DemoRole, targetId: string, text: string, orderId?: string) {
+  s.notices.unshift({ id: uid("n"), role, targetId, text, at: now(s), orderId, read: false });
+  if (s.notices.length > 300) s.notices.length = 300;
+}
+function setStatus(s: DemoState, o: Order, to: OrderStatus, by: HistoryEntry["by"], reason?: string) {
+  o.status = to;
+  o.history.push({ status: to, at: now(s), by, reason });
+  log(s, "event", `ORDER ${o.no} → ${to}${reason ? ` (${reason})` : ""}`, o.id);
+}
+
+// ---------- mock payment provider ----------
+/** Provider adapter boundary. A real provider (verified to support split payee/sub-merchant) replaces these functions. */
+const provider = {
+  createQr(s: DemoState, sess: QrSession) {
+    if (s.settings.providerDown) fail("ระบบชำระเงิน (Payment Provider) ขัดข้อง กรุณาลองใหม่ — ยังไม่มีการเรียกเก็บเงิน");
+    sess.providerRef = `MOCK-${sess.txId}`;
+    // NOT a PromptPay/EMVCo payload: bank apps cannot pay this, so a test QR can never move real money.
+    sess.payload = `IM-TEST-QR|${sess.txId}|${sess.amount.toFixed(2)}|${sess.token}`;
+  },
+  status(s: DemoState, sess: QrSession): "paid" | "unpaid" | "down" {
+    if (s.settings.providerDown) return "down";
+    return sess.paymentsAtProvider > 0 ? "paid" : "unpaid";
+  },
+};
+
+function openSession(s: DemoState, type: QrType, payeeType: QrSession["payeeType"], payeeId: string, amount: number, orderId: string | null, restaurantId: string | null) {
+  const open = s.sessions.find((x) => x.type === type && x.orderId === orderId && x.restaurantId === restaurantId && (x.status === "pending" || x.status === "unknown"));
+  if (open?.status === "unknown") fail("ธุรกรรมเดิมยังไม่ทราบผล (รอตรวจสอบกับผู้ให้บริการ) — ยังสร้าง QR ใหม่ไม่ได้");
+  if (open && open.expiresAt > now(s)) return open; // same QR, never a second charge
+  if (open) fail("QR เดิมหมดเวลาแล้ว ระบบกำลังตรวจสอบสถานะกับผู้ให้บริการ");
+  const sess: QrSession = {
+    id: uid("qs"), txId: `IMTX${now(s).toString(36).toUpperCase()}${Math.floor(Math.random() * 1e4)}`, token: token(), type, orderId, restaurantId,
+    payeeType, payeeId, amount: round2(amount), status: "pending", createdAt: now(s), expiresAt: now(s) + s.settings.qrExpiryMinutes * MIN,
+    paidAt: null, providerRef: "", payload: "", anomaly: null, paymentsAtProvider: 0, webhookReceived: false,
+  };
+  provider.createQr(s, sess);
+  s.sessions.unshift(sess);
+  log(s, "payment", `QR ${type} สร้างแล้ว ${sess.txId} ยอด ${sess.amount} บาท → ${payeeType}:${payeeId}`, sess.id);
+  return sess;
+}
+
+function createRefund(s: DemoState, sess: QrSession, amount: number, reason: string) {
+  s.refunds.unshift({ id: uid("rf"), sessionId: sess.id, orderId: sess.orderId, amount, reason, status: "pending", at: now(s) });
+  log(s, "payment", `REFUND ${amount} บาท (${reason}) ${sess.txId}`, sess.id);
+}
+
+/** Server-side verification result applied atomically (single JS turn = transaction lock in this demo). */
+function confirmPaid(s: DemoState, sess: QrSession, source: "webhook" | "provider_check") {
+  if (sess.status === "paid") { // second payment for the same QR = duplicate
+    sess.anomaly = "DUPLICATE_PAYMENT";
+    createRefund(s, sess, sess.amount, "ชำระซ้ำ (Duplicate payment)");
+    log(s, "error", `ANOMALY duplicate payment ${sess.txId}`, sess.id);
+    return;
+  }
+  if (sess.status === "cancelled" || sess.status === "expired") { // paid after the order was closed
+    sess.status = "paid"; sess.paidAt = now(s); sess.anomaly = "PAID_AFTER_CANCEL";
+    createRefund(s, sess, sess.amount, "ชำระหลังออเดอร์ถูกยกเลิก");
+    log(s, "error", `ANOMALY paid after cancel ${sess.txId}`, sess.id);
+    return;
+  }
+  sess.status = "paid"; sess.paidAt = now(s);
+  const fee = s.settings.providerFeePercent ? round2((sess.amount * s.settings.providerFeePercent) / 100) : 0;
+  s.settlements.unshift({ id: uid("st"), sessionId: sess.id, payeeType: sess.payeeType, payeeId: sess.payeeId, amount: sess.amount, providerFee: fee, status: "pending", at: now(s) });
+  log(s, "payment", `PAID (${source === "webhook" ? "ยืนยันจาก Webhook" : "ตรวจสอบกับผู้ให้บริการ"}) ${sess.txId} ${sess.amount} บาท`, sess.id);
+
+  if (sess.type === "subscription") {
+    const r = restaurant(s, sess.restaurantId!);
+    const start = Math.max(now(s), r.sub.until);
+    r.sub = { status: "active", until: start + 30 * DAY };
+    notify(s, "merchant", r.id, `ชำระค่าสมาชิกสำเร็จ ใช้งานได้ถึง ${new Date(r.sub.until).toLocaleDateString("th-TH")}`);
+    return;
+  }
+  const o = order(s, sess.orderId!);
+  if (sess.type === "food" && o.status === "AWAITING_FOOD_PAYMENT") {
+    setStatus(s, o, "FOOD_PAID", "system", "ยืนยันการชำระค่าอาหาร");
+    notify(s, "merchant", o.restaurantId, `ลูกค้าชำระค่าอาหาร #${o.no} แล้ว เริ่มทำอาหารได้`, o.id);
+    notify(s, "customer", "c1", `ชำระค่าอาหาร ${sess.amount} บาทสำเร็จ ร้านกำลังเริ่มทำอาหาร`, o.id);
+    if (o.riderId) notify(s, "rider", o.riderId, `ลูกค้าชำระค่าอาหาร #${o.no} แล้ว เดินทางไปร้านได้`, o.id);
+  }
+  if (sess.type === "delivery" && o.status === "AWAITING_DELIVERY_PAYMENT") {
+    setStatus(s, o, "DELIVERY_PAID", "system", "ยืนยันการชำระค่าส่ง");
+    notify(s, "rider", o.riderId!, `ลูกค้าชำระค่าส่ง ${sess.amount} บาทแล้ว ส่งมอบอาหารได้`, o.id);
+    notify(s, "customer", "c1", "ชำระค่าส่งสำเร็จ รับอาหารจากไรเดอร์ได้เลย", o.id);
+  }
+}
+
+// ---------- tick: expiry, provider re-checks, no-rider timeout, subscriptions ----------
+export function tick(s: DemoState): boolean {
+  let changed = false;
+  const t = now(s);
+  for (const sess of s.sessions) {
+    if (!((sess.status === "pending" && sess.expiresAt <= t) || sess.status === "unknown")) continue;
+    // Never cancel on expiry alone: ask the provider first (late webhook protection)
+    const st = provider.status(s, sess);
+    if (st === "down") {
+      if (sess.status !== "unknown") { sess.status = "unknown"; log(s, "error", `Provider ขัดข้อง — ${sess.txId} สถานะไม่ทราบผล (ไม่ยกเลิก ไม่เรียกเก็บซ้ำ)`, sess.id); changed = true; }
+      continue;
+    }
+    changed = true;
+    if (st === "paid") { sess.status = "pending"; confirmPaid(s, sess, "provider_check"); continue; }
+    sess.status = "expired";
+    log(s, "payment", `QR หมดอายุ (ตรวจสอบแล้วไม่พบการชำระ) ${sess.txId}`, sess.id);
+    if (sess.type === "food") {
+      const o = order(s, sess.orderId!);
+      if (o.status === "AWAITING_FOOD_PAYMENT") {
+        o.cancelReason = "PAYMENT_TIMEOUT";
+        setStatus(s, o, "CANCELLED", "system", "PAYMENT_TIMEOUT");
+        const rider = o.riderId; o.riderId = null; // release the rider for other jobs
+        notify(s, "customer", "c1", `ออเดอร์ #${o.no} ถูกยกเลิก: ไม่ได้ชำระค่าอาหารภายในเวลา กรุณาสั่งใหม่`, o.id);
+        notify(s, "merchant", o.restaurantId, `ออเดอร์ #${o.no} ยกเลิก (ลูกค้าไม่ชำระเงินในเวลา) ไม่ต้องทำอาหาร`, o.id);
+        if (rider) notify(s, "rider", rider, `งาน #${o.no} ยกเลิก (ลูกค้าไม่ชำระเงิน) คุณรับงานอื่นได้แล้ว`, o.id);
+      }
+    }
+    if (sess.type === "delivery") {
+      const o = order(s, sess.orderId!);
+      if (o.status === "AWAITING_DELIVERY_PAYMENT") {
+        setStatus(s, o, "ARRIVED_AT_CUSTOMER", "system", "QR ค่าส่งหมดอายุ — สร้าง QR ใหม่ได้");
+        notify(s, "rider", o.riderId!, `QR ค่าส่ง #${o.no} หมดอายุ กดเรียกเก็บใหม่ได้`, o.id);
+      }
+    }
+  }
+  if (s.settings.riderSearchTimeoutMin != null) {
+    for (const o of s.orders) {
+      if (o.status === "SEARCHING_RIDER" && o.dispatchAt && t - o.dispatchAt > s.settings.riderSearchTimeoutMin * MIN) {
+        o.cancelReason = "NO_RIDER";
+        setStatus(s, o, "CANCELLED", "system", "NO_RIDER: ไม่มีไรเดอร์รับงานในเวลาที่กำหนด (ยังไม่มีการเรียกเก็บเงิน)");
+        notify(s, "customer", "c1", `ขออภัย ไม่มีไรเดอร์รับงาน #${o.no} ออเดอร์ถูกยกเลิก (ไม่มีการเรียกเก็บเงิน)`, o.id);
+        notify(s, "merchant", o.restaurantId, `#${o.no} ยกเลิก: ไม่มีไรเดอร์`, o.id);
+        changed = true;
+      }
+    }
+  }
+  for (const r of s.restaurants) {
+    if (r.verification !== "approved") continue;
+    if (r.sub.status !== "expired" && r.sub.until <= t) {
+      r.sub.status = "expired"; r.open = false; changed = true;
+      notify(s, "merchant", r.id, "สมาชิกหมดอายุ ร้านปิดชั่วคราว (ข้อมูล เมนู รีวิวยังอยู่ครบ) ชำระค่าสมาชิกเพื่อเปิดร้าน");
+      log(s, "event", `SUBSCRIPTION_EXPIRED ${r.name}`);
+    } else if (r.sub.status !== "expired" && r.sub.until - t < 3 * DAY && (!r.sub.lastReminder || t - r.sub.lastReminder > DAY)) {
+      r.sub.lastReminder = t; changed = true;
+      notify(s, "merchant", r.id, `สมาชิกจะหมดอายุใน ${Math.ceil((r.sub.until - t) / DAY)} วัน`);
+    }
+  }
+  return changed;
+}
+
+// ---------- actions (each mutates a draft; the store clones + persists) ----------
+export const actions = {
+  addToCart(s: DemoState, restaurantId: string, line: OrderLine, replace = false) {
+    if (s.cart.restaurantId && s.cart.restaurantId !== restaurantId && !replace) fail("OTHER_RESTAURANT");
+    if (s.cart.restaurantId !== restaurantId) s.cart = { restaurantId, lines: [] };
+    const key = `${line.menuId}|${line.options.join(",")}|${line.note}`;
+    const ex = s.cart.lines.find((l) => l.key === key);
+    if (ex) ex.qty = Math.min(99, ex.qty + line.qty); else s.cart.lines.push({ ...line, key });
+  },
+  setCartQty(s: DemoState, key: string, qty: number) {
+    s.cart.lines = qty <= 0 ? s.cart.lines.filter((l) => l.key !== key) : s.cart.lines.map((l) => (l.key === key ? { ...l, qty } : l));
+    if (!s.cart.lines.length) s.cart.restaurantId = null;
+  },
+
+  /** STEP 1 — no QR, no charge, kitchen does not start */
+  placeOrder(s: DemoState, note: string) {
+    const r = restaurant(s, s.cart.restaurantId ?? fail("ตะกร้าว่าง"));
+    if (!canOrder(s, r)) fail("ร้านปิดอยู่หรือสมาชิกหมดอายุ");
+    const a = s.addresses.find((x) => x.id === s.selectedAddressId) ?? fail("กรุณาเลือกที่อยู่จัดส่ง");
+    const lines = s.cart.lines.map((l) => {
+      const m = r.items.find((x) => x.id === l.menuId) ?? fail("ไม่พบเมนู");
+      if (!m.available) fail(`${m.name} หมดชั่วคราว`);
+      return { ...l, name: m.name }; // unit price re-read below
+    });
+    const km = distanceKm(r.lat, r.lng, a.lat, a.lng);
+    if (s.settings.maxDeliveryKm != null && km > s.settings.maxDeliveryKm) fail("ที่อยู่อยู่นอกระยะจัดส่ง");
+    const subtotal = round2(lines.reduce((t, l) => t + l.unit * l.qty, 0));
+    const discount = r.id === "r1" && subtotal >= 200 ? 20 : 0;
+    const fee = riderFee(s, km);
+    const o: Order = {
+      id: uid("o"), no: `IM${s.seq++}`, restaurantId: r.id, riderId: null, status: "PENDING_RESTAURANT", lines,
+      foodSubtotal: subtotal, foodDiscount: discount, foodAmount: subtotal - discount, riderFee: fee, deliveryAmount: fee, distanceKm: km,
+      address: `${a.label}: ${a.line}`, addressLat: a.lat, addressLng: a.lng, note, prepMinutes: 15, placedAt: now(s), dispatchAt: null,
+      needsRider: false, issue: null, cancelReason: null, foodSessionId: null, deliverySessionId: null, history: [], reviewed: false,
+    };
+    setStatus(s, o, "PENDING_RESTAURANT", "customer");
+    s.orders.unshift(o);
+    s.cart = { restaurantId: null, lines: [] };
+    notify(s, "merchant", r.id, `ออเดอร์ใหม่ #${o.no} (${lines.length} รายการ)`, o.id);
+    return o.id;
+  },
+
+  merchantAccept(s: DemoState, orderId: string, prep: number) {
+    const o = order(s, orderId);
+    if (o.status !== "PENDING_RESTAURANT") fail("สถานะออเดอร์เปลี่ยนไปแล้ว");
+    o.prepMinutes = prep;
+    o.dispatchAt = now(s);
+    setStatus(s, o, "SEARCHING_RIDER", "merchant", "ร้านยอมรับออเดอร์ · เริ่มค้นหาไรเดอร์");
+    notify(s, "customer", "c1", `${restaurant(s, o.restaurantId).name} รับออเดอร์แล้ว กำลังหาไรเดอร์`, o.id);
+    for (const rd of s.riders) if (jobVisible(s, rd, o)) notify(s, "rider", rd.id, `งานใหม่ใกล้คุณ ฿${o.riderFee}`, o.id);
+  },
+  merchantReject(s: DemoState, orderId: string, reason: string) {
+    const o = order(s, orderId);
+    if (!reason.trim()) fail("กรุณาระบุเหตุผล");
+    if (o.status !== "PENDING_RESTAURANT") fail("สถานะออเดอร์เปลี่ยนไปแล้ว");
+    o.cancelReason = reason;
+    setStatus(s, o, "REJECTED", "merchant", reason); // before any QR → nothing to refund
+    notify(s, "customer", "c1", `ร้านไม่สามารถรับออเดอร์ #${o.no}: ${reason} (ยังไม่มีการเรียกเก็บเงิน)`, o.id);
+  },
+
+  /** Atomic claim: first tap wins. Food QR is created only now (merchant accepted + rider assigned). */
+  riderAccept(s: DemoState, orderId: string, riderId: string) {
+    const o = order(s, orderId);
+    const rd = s.riders.find((x) => x.id === riderId) ?? fail("ไม่พบไรเดอร์");
+    if (!rd.online || !rd.approved || rd.suspended) fail("ต้องออนไลน์และผ่านการอนุมัติก่อนรับงาน");
+    if (riderActiveOrder(s, riderId)) fail("ทำงานปัจจุบันให้เสร็จก่อน");
+    if (o.riderId || !(o.status === "SEARCHING_RIDER" || o.needsRider)) fail("งานนี้มีไรเดอร์รับไปแล้ว");
+    o.riderId = riderId;
+    log(s, "event", `RIDER_ASSIGNED ${o.no} → ${rd.name}`, o.id);
+    if (o.status === "SEARCHING_RIDER") {
+      setStatus(s, o, "AWAITING_FOOD_PAYMENT", "rider", `${rd.name} รับงาน · สร้าง QR ค่าอาหาร`);
+      try {
+        const sess = openSession(s, "food", "merchant", o.restaurantId, o.foodAmount, o.id, null);
+        o.foodSessionId = sess.id;
+        notify(s, "customer", "c1", `ไรเดอร์ ${rd.name} รับงานแล้ว กรุณาสแกน QR ชำระค่าอาหาร ${o.foodAmount} บาท`, o.id);
+      } catch (e) {
+        notify(s, "customer", "c1", "ระบบชำระเงินขัดข้องชั่วคราว ระบบจะสร้าง QR ให้เมื่อกลับมาใช้งานได้", o.id);
+        log(s, "error", (e as Error).message, o.id);
+      }
+    } else {
+      o.needsRider = false;
+      o.history.push({ status: "NOTE", at: now(s), by: "rider", reason: `${rd.name} รับงานแทนไรเดอร์คนเดิม` });
+    }
+    notify(s, "merchant", o.restaurantId, `ไรเดอร์ ${rd.name} รับงาน #${o.no}`, o.id);
+  },
+  riderSkip(s: DemoState, orderId: string, riderId: string) {
+    s.notices = s.notices.filter((n) => !(n.role === "rider" && n.targetId === riderId && n.orderId === orderId));
+    const o = order(s, orderId);
+    o.history.push({ status: "NOTE", at: now(s), by: "rider", reason: "ไรเดอร์คนหนึ่งข้ามงาน" });
+    skipped.add(`${riderId}:${orderId}`);
+  },
+  /** Food QR again after provider outage (never while an earlier transaction is unresolved) */
+  retryFoodQr(s: DemoState, orderId: string) {
+    const o = order(s, orderId);
+    if (o.status !== "AWAITING_FOOD_PAYMENT") fail("สถานะไม่ถูกต้อง");
+    const sess = openSession(s, "food", "merchant", o.restaurantId, o.foodAmount, o.id, null);
+    o.foodSessionId = sess.id;
+  },
+  /** Rider cancels before pickup: job goes back to the pool; customer money (if paid) stays with the order */
+  riderCancel(s: DemoState, orderId: string, reason: string) {
+    const o = order(s, orderId);
+    if (!reason.trim()) fail("กรุณาระบุเหตุผล");
+    if (!["AWAITING_FOOD_PAYMENT", "FOOD_PAID", "PREPARING", "READY_FOR_PICKUP"].includes(o.status)) fail("ยกเลิกได้เฉพาะก่อนรับอาหาร");
+    const rd = o.riderId; o.riderId = null; o.needsRider = true; o.dispatchAt = now(s);
+    o.history.push({ status: "NOTE", at: now(s), by: "rider", reason: `ไรเดอร์ยกเลิก: ${reason} — กำลังหาไรเดอร์ใหม่` });
+    log(s, "event", `RIDER_CANCELLED ${o.no} by ${rd}`, o.id);
+    notify(s, "customer", "c1", `ไรเดอร์ยกเลิกงาน #${o.no} ระบบกำลังหาไรเดอร์ใหม่ (ไม่มีการเรียกเก็บเงินเพิ่ม)`, o.id);
+    notify(s, "merchant", o.restaurantId, `ไรเดอร์ยกเลิก #${o.no} กำลังหาคนใหม่`, o.id);
+  },
+
+  /** STEP 5 — kitchen may only start after verified food payment */
+  merchantPrepare(s: DemoState, orderId: string) {
+    const o = order(s, orderId);
+    if (o.status !== "FOOD_PAID") fail(o.status === "AWAITING_FOOD_PAYMENT" ? "ยังไม่ได้รับการยืนยันชำระค่าอาหาร — ห้ามเริ่มทำอาหาร" : "สถานะไม่ถูกต้อง");
+    setStatus(s, o, "PREPARING", "merchant");
+    notify(s, "customer", "c1", "ร้านกำลังเตรียมอาหาร", o.id);
+  },
+  merchantReady(s: DemoState, orderId: string) {
+    const o = order(s, orderId);
+    if (o.status !== "PREPARING") fail("สถานะไม่ถูกต้อง");
+    setStatus(s, o, "READY_FOR_PICKUP", "merchant");
+    if (o.riderId) notify(s, "rider", o.riderId, `อาหาร #${o.no} พร้อมแล้ว มารับที่ร้านได้เลย`, o.id);
+  },
+  /** STEP 6 — restaurant checks the Order ID shown on the rider's phone */
+  merchantHandover(s: DemoState, orderId: string, typedNo: string) {
+    const o = order(s, orderId);
+    if (o.status !== "READY_FOR_PICKUP") fail("อาหารยังไม่พร้อม");
+    if (!o.riderId) fail("ยังไม่มีไรเดอร์รับงาน");
+    if (typedNo.trim().toUpperCase().replace(/^#/, "") !== o.no && typedNo.trim() !== o.no.slice(-4)) fail("Order ID ไม่ตรงกับออเดอร์นี้");
+    setStatus(s, o, "DELIVERING", "merchant", "ตรวจ Order ID แล้ว · ไรเดอร์รับอาหาร (PICKED_UP)");
+    notify(s, "customer", "c1", "ไรเดอร์รับอาหารแล้ว กำลังจัดส่ง", o.id);
+    notify(s, "rider", o.riderId!, `รับอาหาร #${o.no} แล้ว เดินทางไปหาลูกค้า`, o.id);
+  },
+  riderArrived(s: DemoState, orderId: string) {
+    const o = order(s, orderId);
+    if (o.status !== "DELIVERING") fail("สถานะไม่ถูกต้อง");
+    setStatus(s, o, "ARRIVED_AT_CUSTOMER", "rider");
+    notify(s, "customer", "c1", "ไรเดอร์ถึงจุดส่งแล้ว", o.id);
+  },
+  /** STEP 7 — delivery QR only when the rider is at the customer and asks to collect */
+  riderRequestDeliveryQr(s: DemoState, orderId: string) {
+    const o = order(s, orderId);
+    if (o.status !== "ARRIVED_AT_CUSTOMER") fail("กดได้เมื่อถึงจุดส่งลูกค้าแล้วเท่านั้น");
+    const sess = openSession(s, "delivery", "rider", o.riderId!, o.deliveryAmount, o.id, null);
+    o.deliverySessionId = sess.id;
+    setStatus(s, o, "AWAITING_DELIVERY_PAYMENT", "rider", "สร้าง QR ค่าส่ง");
+    notify(s, "customer", "c1", `สแกน QR ชำระค่าส่ง ${o.deliveryAmount} บาท ให้ไรเดอร์`, o.id);
+  },
+  /** Handover is only possible after the provider has confirmed the delivery payment */
+  riderHandover(s: DemoState, orderId: string) {
+    const o = order(s, orderId);
+    if (o.status !== "DELIVERY_PAID") fail("ยังไม่ได้รับการยืนยันชำระค่าส่งจากผู้ให้บริการ — ห้ามยืนยันเอง");
+    setStatus(s, o, "DELIVERED", "rider", "ส่งมอบอาหารแล้ว");
+    notify(s, "customer", "c1", "จัดส่งสำเร็จ ขอให้อิ่มอร่อย", o.id);
+    notify(s, "merchant", o.restaurantId, `#${o.no} ส่งสำเร็จ`, o.id);
+  },
+  riderReportFailed(s: DemoState, orderId: string, reason: string) {
+    const o = order(s, orderId);
+    if (!reason.trim()) fail("กรุณาระบุเหตุผล");
+    if (!["DELIVERING", "ARRIVED_AT_CUSTOMER", "AWAITING_DELIVERY_PAYMENT"].includes(o.status)) fail("สถานะไม่ถูกต้อง");
+    o.issue = `ส่งไม่ได้: ${reason}`;
+    log(s, "error", `DELIVERY_FAILED ${o.no}: ${reason}`, o.id);
+    notify(s, "admin", "admin", `ไรเดอร์แจ้งส่งไม่ได้ #${o.no}: ${reason}`, o.id);
+  },
+
+  /** Cancellation policy by role & stage; paid money is refunded, unknown transactions block cancellation */
+  cancel(s: DemoState, orderId: string, by: DemoRole, reason: string) {
+    const o = order(s, orderId);
+    if (!reason.trim()) fail("กรุณาระบุเหตุผล");
+    const food = session(s, o.foodSessionId);
+    if (food?.status === "unknown") fail("ธุรกรรมค่าอาหารยังไม่ทราบผล ต้องตรวจสอบกับผู้ให้บริการก่อนยกเลิก");
+    const allowed: Record<DemoRole, OrderStatus[]> = {
+      customer: ["PENDING_RESTAURANT", "SEARCHING_RIDER", "AWAITING_FOOD_PAYMENT"],
+      merchant: ["SEARCHING_RIDER", "AWAITING_FOOD_PAYMENT", "FOOD_PAID", "PREPARING", "READY_FOR_PICKUP"],
+      rider: [],
+      admin: ACTIVE,
+    };
+    if (!allowed[by].includes(o.status)) fail("ยกเลิกในสถานะนี้ไม่ได้ กรุณาติดต่อฝ่ายช่วยเหลือ");
+    if (food?.status === "pending") { food.status = "cancelled"; log(s, "payment", `QR ${food.txId} ถูกยกเลิก`, food.id); }
+    if (food?.status === "paid" && !food.anomaly) createRefund(s, food, food.amount, `ยกเลิกโดย${by === "merchant" ? "ร้าน" : by === "admin" ? "แอดมิน" : "ลูกค้า"}: ${reason}`);
+    const del = session(s, o.deliverySessionId);
+    if (del?.status === "pending") del.status = "cancelled";
+    if (del?.status === "paid") createRefund(s, del, del.amount, `ยกเลิก: ${reason}`);
+    o.cancelReason = reason;
+    const rider = o.riderId;
+    setStatus(s, o, "CANCELLED", by, reason);
+    notify(s, "customer", "c1", `ออเดอร์ #${o.no} ถูกยกเลิก${food?.status === "paid" ? " — ระบบคืนเงินค่าอาหารให้" : ""}`, o.id);
+    if (by !== "merchant") notify(s, "merchant", o.restaurantId, `#${o.no} ยกเลิก: ${reason}`, o.id);
+    if (rider) notify(s, "rider", rider, `งาน #${o.no} ยกเลิก: ${reason}`, o.id);
+    if (by === "admin") log(s, "admin", `ADMIN ยกเลิก ${o.no}: ${reason}`, o.id);
+  },
+
+  // ----- mock provider controls (Test tools) -----
+  /** Customer pays and the provider sends a signed webhook */
+  payWithWebhook(s: DemoState, sessionId: string) {
+    const sess = session(s, sessionId) ?? fail("ไม่พบ QR");
+    if (s.settings.providerDown) fail("ผู้ให้บริการขัดข้อง (จำลอง) — การชำระไม่สำเร็จ");
+    if (sess.status === "pending" && sess.expiresAt <= now(s)) fail("QR หมดอายุแล้ว — แอปธนาคารจะไม่รับชำระ");
+    if (sess.status === "expired" || sess.status === "cancelled") fail("QR นี้ใช้ไม่ได้แล้ว (One-time / หมดอายุ / ยกเลิก)");
+    sess.paymentsAtProvider += 1;
+    deliverWebhook(s, sess, `evt_${sess.providerRef}_${sess.paymentsAtProvider}`, true);
+  },
+  /** Paid at the provider, webhook not delivered yet (late webhook scenario) */
+  payWithoutWebhook(s: DemoState, sessionId: string) {
+    const sess = session(s, sessionId) ?? fail("ไม่พบ QR");
+    if (sess.status !== "pending" || sess.expiresAt <= now(s)) fail("QR นี้ชำระไม่ได้แล้ว");
+    sess.paymentsAtProvider += 1;
+    log(s, "payment", `ลูกค้าจ่ายแล้วที่ผู้ให้บริการ แต่ Webhook ยังไม่มา ${sess.txId}`, sess.id);
+  },
+  /** Deliver the delayed webhook later (handled idempotently) */
+  sendLateWebhook(s: DemoState, sessionId: string) {
+    const sess = session(s, sessionId) ?? fail("ไม่พบ QR");
+    if (!sess.paymentsAtProvider) fail("ยังไม่มีการชำระที่ผู้ให้บริการ");
+    deliverWebhook(s, sess, `evt_${sess.providerRef}_${sess.paymentsAtProvider}`, true);
+  },
+  /** A forged/unsigned webhook must be rejected */
+  sendForgedWebhook(s: DemoState, sessionId: string) {
+    const sess = session(s, sessionId) ?? fail("ไม่พบ QR");
+    deliverWebhook(s, sess, `evt_forged_${Date.now()}`, false);
+  },
+  /** Customer pays the same QR twice → duplicate detected → automatic refund */
+  payTwice(s: DemoState, sessionId: string) {
+    const sess = session(s, sessionId) ?? fail("ไม่พบ QR");
+    if (sess.status !== "paid") fail("ต้องชำระครั้งแรกให้สำเร็จก่อน");
+    sess.paymentsAtProvider += 1;
+    deliverWebhook(s, sess, `evt_${sess.providerRef}_${sess.paymentsAtProvider}`, true);
+  },
+  /** Ask the provider now instead of waiting for the webhook */
+  verifyNow(s: DemoState, sessionId: string) {
+    const sess = session(s, sessionId) ?? fail("ไม่พบ QR");
+    const st = provider.status(s, sess);
+    if (st === "down") fail("ติดต่อผู้ให้บริการไม่ได้ (ขัดข้อง)");
+    if (st === "paid" && (sess.status === "pending" || sess.status === "unknown")) { sess.status = "pending"; confirmPaid(s, sess, "provider_check"); return "paid"; }
+    log(s, "payment", `ตรวจสอบกับผู้ให้บริการ: ${sess.txId} = ${st}`, sess.id);
+    return st;
+  },
+
+  // ----- merchant -----
+  setOpen(s: DemoState, rid: string, open: boolean) {
+    const r = restaurant(s, rid);
+    if (open && !subValid(s, r)) fail("สมาชิกหมดอายุ กรุณาชำระค่าสมาชิกก่อนเปิดร้าน");
+    if (r.verification !== "approved") fail("ร้านยังไม่ผ่านการอนุมัติ");
+    r.open = open;
+  },
+  toggleItem(s: DemoState, rid: string, itemId: string) {
+    const m = restaurant(s, rid).items.find((x) => x.id === itemId) ?? fail("ไม่พบเมนู");
+    m.available = !m.available;
+  },
+  saveItem(s: DemoState, rid: string, item: { id?: string; name: string; price: number }) {
+    if (!item.name.trim() || !(item.price >= 0)) fail("ข้อมูลเมนูไม่ถูกต้อง");
+    const r = restaurant(s, rid);
+    if (item.id) Object.assign(r.items.find((x) => x.id === item.id) ?? fail("ไม่พบเมนู"), { name: item.name.trim(), price: item.price });
+    else r.items.push({ id: uid("m"), name: item.name.trim(), price: item.price, image: "/assets/food/bento.webp", available: true });
+  },
+  subscriptionQr(s: DemoState, rid: string) {
+    const r = restaurant(s, rid);
+    return openSession(s, "subscription", "platform", "IM", s.settings.merchantMonthlyFee, null, r.id).id;
+  },
+  requestWithdrawal(s: DemoState, who: "merchant" | "rider", ownerId: string, amount: number) {
+    const fee = s.settings.withdrawalFee;
+    if (!(amount > fee)) fail(`ยอดถอนต้องมากกว่าค่าดำเนินการ ${fee} บาท`);
+    if (amount > balance(s, who, ownerId).available) fail("ยอดคงเหลือที่ถอนได้ไม่พอ (นับเฉพาะยอดที่ Settlement แล้ว)");
+    s.withdrawals.unshift({ id: uid("wd"), who, ownerId, amount, fee, net: amount - fee, status: "pending", at: now(s) });
+    log(s, "payment", `WITHDRAWAL ${who}:${ownerId} ${amount} บาท (ค่าดำเนินการ ${fee})`);
+  },
+
+  // ----- rider -----
+  setOnline(s: DemoState, riderId: string, online: boolean) {
+    const rd = s.riders.find((x) => x.id === riderId) ?? fail("ไม่พบไรเดอร์");
+    if (online && (!rd.approved || rd.suspended)) fail("บัญชียังไม่พร้อมรับงาน");
+    rd.online = online;
+  },
+
+  // ----- admin -----
+  approveRestaurant(s: DemoState, rid: string, ok: boolean, note: string) {
+    const r = restaurant(s, rid);
+    r.verification = ok ? "approved" : "rejected";
+    if (ok) { r.sub = { status: "trial", until: now(s) + s.settings.trialDays * DAY }; r.items = seed.restaurants[0].items.map((m) => ({ ...m, id: uid("m"), available: true })); }
+    log(s, "admin", `${ok ? "อนุมัติ" : "ไม่อนุมัติ"}ร้าน ${r.name}${note ? `: ${note}` : ""}`);
+  },
+  expireSubscription(s: DemoState, rid: string) {
+    restaurant(s, rid).sub.until = now(s) - 1000;
+    log(s, "admin", `TEST: ทำให้สมาชิก ${restaurant(s, rid).name} หมดอายุ`);
+  },
+  completeRefund(s: DemoState, id: string) {
+    const r = s.refunds.find((x) => x.id === id) ?? fail("ไม่พบรายการ");
+    r.status = "completed";
+    log(s, "admin", `คืนเงินสำเร็จ ${r.amount} บาท`, r.sessionId);
+  },
+  settleAll(s: DemoState) {
+    let n = 0;
+    for (const st of s.settlements) if (st.status === "pending") { st.status = "settled"; n++; }
+    log(s, "admin", `Settlement ${n} รายการ (ผู้ให้บริการโอนเข้าบัญชีผู้รับ)`);
+    return n;
+  },
+  processWithdrawal(s: DemoState, id: string, ok: boolean) {
+    const w = s.withdrawals.find((x) => x.id === id) ?? fail("ไม่พบรายการ");
+    w.status = ok ? "paid" : "rejected";
+    log(s, "admin", `ถอนเงิน ${w.who}:${w.ownerId} ${ok ? "โอนแล้ว" : "ปฏิเสธ"} ${w.amount} บาท`);
+  },
+  updateSettings(s: DemoState, patch: Partial<DemoSettings>) {
+    for (const [k, v] of Object.entries(patch)) log(s, "admin", `ตั้งค่า ${k}: ${String(s.settings[k as keyof DemoSettings])} → ${String(v)}`);
+    Object.assign(s.settings, patch);
+  },
+  setRiderOnlineAdmin(s: DemoState, riderId: string, online: boolean) { actions.setOnline(s, riderId, online); log(s, "admin", `TEST: ไรเดอร์ ${riderId} ${online ? "ออนไลน์" : "ออฟไลน์"}`); },
+  timeTravel(s: DemoState, minutes: number) { s.clockOffset += minutes * MIN; log(s, "admin", `TEST: เลื่อนเวลา +${minutes} นาที`); },
+};
+
+const skipped = new Set<string>();
+
+function deliverWebhook(s: DemoState, sess: QrSession, eventId: string, signed: boolean) {
+  const dup = s.webhooks.some((w) => w.eventId === eventId && w.signatureValid);
+  const wh: Webhook = { id: uid("wh"), eventId, txId: sess.txId, event: "payment.succeeded", signatureValid: signed, duplicate: dup, result: "", at: now(s) };
+  s.webhooks.unshift(wh);
+  if (!signed) { wh.result = "REJECTED: ลายเซ็นไม่ถูกต้อง"; log(s, "error", `Webhook ถูกปฏิเสธ (signature invalid) ${sess.txId}`, sess.id); return; }
+  if (dup) { wh.result = "IGNORED: webhook ซ้ำ (idempotent)"; return; }
+  if (!sess.paymentsAtProvider) { wh.result = "REJECTED: ผู้ให้บริการไม่พบการชำระ"; return; }
+  sess.webhookReceived = true;
+  confirmPaid(s, sess, "webhook");
+  wh.result = sess.anomaly ? `PROCESSED: ${sess.anomaly}` : "PROCESSED: paid";
+}
+
+export function jobVisible(s: DemoState, rd: Rider, o: Order) {
+  if (!rd.online || !rd.approved || rd.suspended || riderActiveOrder(s, rd.id)) return false;
+  if (o.riderId || !(o.status === "SEARCHING_RIDER" || o.needsRider) || ["CANCELLED", "DELIVERED", "REJECTED"].includes(o.status)) return false;
+  if (skipped.has(`${rd.id}:${o.id}`)) return false;
+  const r = restaurant(s, o.restaurantId);
+  const mins = (now(s) - (o.dispatchAt ?? now(s))) / MIN;
+  const radius = Math.min(s.settings.dispatchMaxKm, s.settings.dispatchInitialKm + s.settings.dispatchStepKm * Math.floor(mins / s.settings.dispatchStepMin));
+  return distanceKm(rd.lat, rd.lng, r.lat, r.lng) <= radius;
+}
+
+export function balance(s: DemoState, who: "merchant" | "rider", ownerId: string) {
+  const settled = s.settlements.filter((x) => x.payeeType === who && x.payeeId === ownerId && x.status === "settled").reduce((t, x) => t + x.amount, 0);
+  const pending = s.settlements.filter((x) => x.payeeType === who && x.payeeId === ownerId && x.status === "pending").reduce((t, x) => t + x.amount, 0);
+  const refunded = s.refunds.filter((r) => { const se = s.sessions.find((x) => x.id === r.sessionId); return se?.payeeType === who && se.payeeId === ownerId; }).reduce((t, r) => t + r.amount, 0);
+  const withdrawn = s.withdrawals.filter((w) => w.who === who && w.ownerId === ownerId && w.status !== "rejected").reduce((t, w) => t + w.amount, 0);
+  return { settled, pending, refunded, withdrawn, available: round2(Math.max(0, settled - refunded - withdrawn)) };
+}
+
+/** IM revenue = subscriptions + withdrawal fees. Food & delivery money belongs to merchants/riders. */
+export function finance(s: DemoState) {
+  const paid = (t: QrType) => s.sessions.filter((x) => x.type === t && x.status === "paid" && x.anomaly !== "PAID_AFTER_CANCEL");
+  const sum = (arr: { amount: number }[]) => round2(arr.reduce((t, x) => t + x.amount, 0));
+  const subscription = sum(paid("subscription"));
+  const withdrawalFees = round2(s.withdrawals.filter((w) => w.status === "paid").reduce((t, w) => t + w.fee, 0));
+  const providerFees = round2(s.settlements.reduce((t, x) => t + x.providerFee, 0));
+  return { food: sum(paid("food")), delivery: sum(paid("delivery")), subscription, withdrawalFees, providerFees,
+    refunds: sum(s.refunds), refundsPending: sum(s.refunds.filter((r) => r.status === "pending")),
+    imRevenue: round2(subscription + withdrawalFees), imNet: round2(subscription + withdrawalFees - providerFees) };
+}

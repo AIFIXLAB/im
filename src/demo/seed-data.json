@@ -1,0 +1,569 @@
+{
+ "center": [
+  13.712,
+  100.406
+ ],
+ "categories": {
+  "made-to-order": "อาหารตามสั่ง",
+  "noodles": "ก๋วยเตี๋ยว",
+  "rice": "ข้าว",
+  "isan": "อาหารอีสาน",
+  "thai": "อาหารไทย",
+  "japanese": "อาหารญี่ปุ่น",
+  "korean": "อาหารเกาหลี",
+  "chinese": "อาหารจีน",
+  "western": "อาหารฝรั่ง",
+  "dessert": "ของหวาน",
+  "drinks": "เครื่องดื่ม",
+  "bakery": "เบเกอรี่",
+  "vegetarian": "อาหารมังสวิรัติ"
+ },
+ "restaurants": [
+  {
+   "id": "r1",
+   "name": "ครัวบ้านสวน",
+   "description": "อาหารตามสั่งรสมือแม่ ผัดกะเพรา ข้าวผัด",
+   "categories": [
+    "made-to-order",
+    "thai"
+   ],
+   "lat": 13.716,
+   "lng": 100.409,
+   "cover": "/assets/food/fried-rice.webp",
+   "rating": 4.6,
+   "ratingCount": 157,
+   "items": [
+    {
+     "id": "r1m1",
+     "name": "ข้าวผัดกุ้ง",
+     "price": 69,
+     "image": "/assets/food/fried-rice.webp"
+    },
+    {
+     "id": "r1m2",
+     "name": "ผัดกะเพราหมูสับไข่ดาว",
+     "price": 59,
+     "image": "/assets/food/bento.webp"
+    },
+    {
+     "id": "r1m3",
+     "name": "ข้าวไข่เจียวหมูสับ",
+     "price": 45,
+     "image": "/assets/food/rice.webp"
+    },
+    {
+     "id": "r1m4",
+     "name": "ผัดซีอิ๊วหมู",
+     "price": 55,
+     "image": "/assets/food/noodles.webp"
+    },
+    {
+     "id": "r1m5",
+     "name": "ต้มยำกุ้งน้ำข้น",
+     "price": 89,
+     "image": "/assets/food/thai-salad.webp"
+    },
+    {
+     "id": "r1m6",
+     "name": "ชาไทยเย็น",
+     "price": 35,
+     "image": "/assets/food/bubble-tea.webp"
+    }
+   ]
+  },
+  {
+   "id": "r2",
+   "name": "ก๋วยเตี๋ยวเรือบางแค",
+   "description": "ก๋วยเตี๋ยวเรือน้ำตก หมู เนื้อ",
+   "categories": [
+    "noodles"
+   ],
+   "lat": 13.706,
+   "lng": 100.408,
+   "cover": "/assets/food/noodles.webp",
+   "rating": 4.7,
+   "ratingCount": 194,
+   "items": [
+    {
+     "id": "r2m1",
+     "name": "ก๋วยเตี๋ยวเรือหมู",
+     "price": 45,
+     "image": "/assets/food/noodles.webp"
+    },
+    {
+     "id": "r2m2",
+     "name": "ก๋วยเตี๋ยวเรือเนื้อ",
+     "price": 55,
+     "image": "/assets/food/noodles.webp"
+    },
+    {
+     "id": "r2m3",
+     "name": "เกาเหลาหมู",
+     "price": 50,
+     "image": "/assets/food/noodles.webp"
+    },
+    {
+     "id": "r2m4",
+     "name": "หมูกรอบ",
+     "price": 40,
+     "image": "/assets/food/fried-chicken.webp"
+    },
+    {
+     "id": "r2m5",
+     "name": "น้ำกระเจี๊ยบ",
+     "price": 20,
+     "image": "/assets/food/bubble-tea.webp"
+    }
+   ]
+  },
+  {
+   "id": "r3",
+   "name": "ข้าวมันไก่เจ๊หมวย",
+   "description": "ข้าวมันไก่ต้ม ไก่ทอด ซุปฟัก",
+   "categories": [
+    "rice",
+    "chinese"
+   ],
+   "lat": 13.714,
+   "lng": 100.399,
+   "cover": "/assets/food/rice.webp",
+   "rating": 4.8,
+   "ratingCount": 231,
+   "items": [
+    {
+     "id": "r3m1",
+     "name": "ข้าวมันไก่ต้ม",
+     "price": 50,
+     "image": "/assets/food/rice.webp"
+    },
+    {
+     "id": "r3m2",
+     "name": "ข้าวมันไก่ทอด",
+     "price": 55,
+     "image": "/assets/food/fried-chicken.webp"
+    },
+    {
+     "id": "r3m3",
+     "name": "ข้าวมันไก่รวม",
+     "price": 65,
+     "image": "/assets/food/rice.webp"
+    },
+    {
+     "id": "r3m4",
+     "name": "ซุปฟัก",
+     "price": 20,
+     "image": "/assets/food/noodles.webp"
+    },
+    {
+     "id": "r3m5",
+     "name": "เครื่องในไก่",
+     "price": 30,
+     "image": "/assets/food/rice.webp"
+    }
+   ]
+  },
+  {
+   "id": "r4",
+   "name": "ส้มตำแซ่บนัว",
+   "description": "ส้มตำ ไก่ย่าง ลาบ น้ำตก",
+   "categories": [
+    "isan",
+    "thai"
+   ],
+   "lat": 13.703,
+   "lng": 100.402,
+   "cover": "/assets/food/thai-salad.webp",
+   "rating": 4.9,
+   "ratingCount": 268,
+   "items": [
+    {
+     "id": "r4m1",
+     "name": "ส้มตำไทย",
+     "price": 45,
+     "image": "/assets/food/thai-salad.webp"
+    },
+    {
+     "id": "r4m2",
+     "name": "ส้มตำปูปลาร้า",
+     "price": 50,
+     "image": "/assets/food/thai-salad.webp"
+    },
+    {
+     "id": "r4m3",
+     "name": "ไก่ย่างครึ่งตัว",
+     "price": 90,
+     "image": "/assets/food/fried-chicken.webp"
+    },
+    {
+     "id": "r4m4",
+     "name": "ลาบหมู",
+     "price": 70,
+     "image": "/assets/food/thai-salad.webp"
+    },
+    {
+     "id": "r4m5",
+     "name": "ข้าวเหนียว",
+     "price": 10,
+     "image": "/assets/food/rice.webp"
+    },
+    {
+     "id": "r4m6",
+     "name": "คอหมูย่าง",
+     "price": 80,
+     "image": "/assets/food/bento.webp"
+    }
+   ]
+  },
+  {
+   "id": "r5",
+   "name": "ซูชิบางแค",
+   "description": "ซูชิ ข้าวหน้าแซลมอน ราเมง",
+   "categories": [
+    "japanese"
+   ],
+   "lat": 13.722,
+   "lng": 100.412,
+   "cover": "/assets/food/sushi.webp",
+   "rating": 4.5,
+   "ratingCount": 305,
+   "items": [
+    {
+     "id": "r5m1",
+     "name": "ซูชิแซลมอน 6 ชิ้น",
+     "price": 120,
+     "image": "/assets/food/sushi.webp"
+    },
+    {
+     "id": "r5m2",
+     "name": "ข้าวหน้าแซลมอน",
+     "price": 159,
+     "image": "/assets/food/bento.webp"
+    },
+    {
+     "id": "r5m3",
+     "name": "ราเมงทงคตสึ",
+     "price": 149,
+     "image": "/assets/food/noodles.webp"
+    },
+    {
+     "id": "r5m4",
+     "name": "เกี๊ยวซ่า",
+     "price": 69,
+     "image": "/assets/food/dim-sum.webp"
+    },
+    {
+     "id": "r5m5",
+     "name": "ชาเขียวเย็น",
+     "price": 45,
+     "image": "/assets/food/bubble-tea.webp"
+    }
+   ]
+  },
+  {
+   "id": "r6",
+   "name": "โซลไก่ทอดเกาหลี",
+   "description": "ไก่ทอดเกาหลี ต็อกบกกี",
+   "categories": [
+    "korean"
+   ],
+   "lat": 13.719,
+   "lng": 100.396,
+   "cover": "/assets/food/fried-chicken.webp",
+   "rating": 4.6,
+   "ratingCount": 342,
+   "items": [
+    {
+     "id": "r6m1",
+     "name": "ไก่ทอดซอสเกาหลี",
+     "price": 149,
+     "image": "/assets/food/fried-chicken.webp"
+    },
+    {
+     "id": "r6m2",
+     "name": "ไก่ทอดกระเทียม",
+     "price": 149,
+     "image": "/assets/food/fried-chicken.webp"
+    },
+    {
+     "id": "r6m3",
+     "name": "ต็อกบกกี",
+     "price": 99,
+     "image": "/assets/food/noodles.webp"
+    },
+    {
+     "id": "r6m4",
+     "name": "ข้าวยำบิบิมบับ",
+     "price": 129,
+     "image": "/assets/food/bento.webp"
+    },
+    {
+     "id": "r6m5",
+     "name": "โซดาบ๊วย",
+     "price": 39,
+     "image": "/assets/food/bubble-tea.webp"
+    }
+   ]
+  },
+  {
+   "id": "r7",
+   "name": "ติ่มซำเยาวราช",
+   "description": "ติ่มซำ บะหมี่หมูแดง",
+   "categories": [
+    "chinese"
+   ],
+   "lat": 13.709,
+   "lng": 100.417,
+   "cover": "/assets/food/dim-sum.webp",
+   "rating": 4.7,
+   "ratingCount": 379,
+   "items": [
+    {
+     "id": "r7m1",
+     "name": "ฮะเก๋า",
+     "price": 45,
+     "image": "/assets/food/dim-sum.webp"
+    },
+    {
+     "id": "r7m2",
+     "name": "ขนมจีบกุ้ง",
+     "price": 45,
+     "image": "/assets/food/dim-sum.webp"
+    },
+    {
+     "id": "r7m3",
+     "name": "ซาลาเปาหมูแดง",
+     "price": 30,
+     "image": "/assets/food/dim-sum.webp"
+    },
+    {
+     "id": "r7m4",
+     "name": "บะหมี่หมูแดง",
+     "price": 60,
+     "image": "/assets/food/noodles.webp"
+    },
+    {
+     "id": "r7m5",
+     "name": "ข้าวหมูแดง",
+     "price": 55,
+     "image": "/assets/food/rice.webp"
+    },
+    {
+     "id": "r7m6",
+     "name": "น้ำเก๊กฮวย",
+     "price": 25,
+     "image": "/assets/food/bubble-tea.webp"
+    }
+   ]
+  },
+  {
+   "id": "r8",
+   "name": "เบอร์เกอร์บ้านๆ",
+   "description": "เบอร์เกอร์ สเต๊ก เฟรนช์ฟรายส์",
+   "categories": [
+    "western"
+   ],
+   "lat": 13.724,
+   "lng": 100.404,
+   "cover": "/assets/food/burger.webp",
+   "rating": 4.8,
+   "ratingCount": 416,
+   "items": [
+    {
+     "id": "r8m1",
+     "name": "ชีสเบอร์เกอร์",
+     "price": 129,
+     "image": "/assets/food/burger.webp"
+    },
+    {
+     "id": "r8m2",
+     "name": "ดับเบิลเบอร์เกอร์",
+     "price": 169,
+     "image": "/assets/food/burger.webp"
+    },
+    {
+     "id": "r8m3",
+     "name": "สเต๊กหมู",
+     "price": 149,
+     "image": "/assets/food/bento.webp"
+    },
+    {
+     "id": "r8m4",
+     "name": "เฟรนช์ฟรายส์",
+     "price": 59,
+     "image": "/assets/food/fried-chicken.webp"
+    },
+    {
+     "id": "r8m5",
+     "name": "โคล่า",
+     "price": 25,
+     "image": "/assets/food/bubble-tea.webp"
+    }
+   ]
+  },
+  {
+   "id": "r9",
+   "name": "หวานใจคาเฟ่",
+   "description": "เค้ก ขนมหวาน ชานม",
+   "categories": [
+    "dessert",
+    "bakery",
+    "drinks"
+   ],
+   "lat": 13.701,
+   "lng": 100.413,
+   "cover": "/assets/food/cake.webp",
+   "rating": 4.9,
+   "ratingCount": 453,
+   "items": [
+    {
+     "id": "r9m1",
+     "name": "เค้กส้ม",
+     "price": 79,
+     "image": "/assets/food/cake.webp"
+    },
+    {
+     "id": "r9m2",
+     "name": "ชานมไข่มุก",
+     "price": 55,
+     "image": "/assets/food/bubble-tea.webp"
+    },
+    {
+     "id": "r9m3",
+     "name": "บิงซูมะม่วง",
+     "price": 129,
+     "image": "/assets/food/cake.webp"
+    },
+    {
+     "id": "r9m4",
+     "name": "ครัวซองต์",
+     "price": 65,
+     "image": "/assets/food/cake.webp"
+    },
+    {
+     "id": "r9m5",
+     "name": "โกโก้เย็น",
+     "price": 50,
+     "image": "/assets/food/bubble-tea.webp"
+    }
+   ]
+  },
+  {
+   "id": "r10",
+   "name": "ผักสุขใจ มังสวิรัติ",
+   "description": "อาหารมังสวิรัติ อาหารเจ",
+   "categories": [
+    "vegetarian",
+    "thai"
+   ],
+   "lat": 13.712,
+   "lng": 100.393,
+   "cover": "/assets/food/vegetarian.webp",
+   "rating": 4.5,
+   "ratingCount": 490,
+   "items": [
+    {
+     "id": "r10m1",
+     "name": "ผัดผักรวมเต้าหู้",
+     "price": 60,
+     "image": "/assets/food/vegetarian.webp"
+    },
+    {
+     "id": "r10m2",
+     "name": "แกงเขียวหวานเจ",
+     "price": 70,
+     "image": "/assets/food/thai-salad.webp"
+    },
+    {
+     "id": "r10m3",
+     "name": "ข้าวกล้องผัดเจ",
+     "price": 65,
+     "image": "/assets/food/rice.webp"
+    },
+    {
+     "id": "r10m4",
+     "name": "ก๋วยเตี๋ยวเจ",
+     "price": 50,
+     "image": "/assets/food/noodles.webp"
+    },
+    {
+     "id": "r10m5",
+     "name": "น้ำมะพร้าว",
+     "price": 35,
+     "image": "/assets/food/bubble-tea.webp"
+    }
+   ]
+  }
+ ],
+ "riders": [
+  {
+   "id": "d1",
+   "name": "สมชาย ใจดี",
+   "lat": 13.715,
+   "lng": 100.407,
+   "online": true
+  },
+  {
+   "id": "d2",
+   "name": "ประยุทธ์ วิ่งไว",
+   "lat": 13.708,
+   "lng": 100.41,
+   "online": true
+  },
+  {
+   "id": "d3",
+   "name": "อนันต์ ส่งเร็ว",
+   "lat": 13.72,
+   "lng": 100.403,
+   "online": true
+  },
+  {
+   "id": "d4",
+   "name": "วิชัย ขยัน",
+   "lat": 13.705,
+   "lng": 100.398,
+   "online": true
+  },
+  {
+   "id": "d5",
+   "name": "สุรชัย มั่นคง",
+   "lat": 13.722,
+   "lng": 100.415,
+   "online": true
+  },
+  {
+   "id": "d6",
+   "name": "ธนา ทันใจ",
+   "lat": 13.713,
+   "lng": 100.395,
+   "online": true
+  },
+  {
+   "id": "d7",
+   "name": "กิตติ ตรงเวลา",
+   "lat": 13.7,
+   "lng": 100.408,
+   "online": false
+  },
+  {
+   "id": "d8",
+   "name": "ชาญ ปลอดภัย",
+   "lat": 13.717,
+   "lng": 100.418,
+   "online": false
+  },
+  {
+   "id": "d9",
+   "name": "มานพ ยิ้มแย้ม",
+   "lat": 13.71,
+   "lng": 100.404,
+   "online": false
+  },
+  {
+   "id": "d10",
+   "name": "บุญมี ส่งถึง",
+   "lat": 13.727,
+   "lng": 100.421,
+   "online": false
+  }
+ ]
+}
