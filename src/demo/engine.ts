@@ -26,7 +26,7 @@ export interface Restaurant {
   items: MenuItem[]; open: boolean; verification: "approved" | "pending" | "rejected";
   sub: { status: "unpaid" | "active" | "expired"; until: number; lastReminder?: number }; sign: SignStatus;
 }
-export interface Rider { id: string; name: string; lat: number; lng: number; online: boolean; approved: boolean; suspended: boolean; account: BankAccount; signupPaid: boolean; sign: SignStatus; badgeNo: string; sub: Membership }
+export interface Rider { id: string; name: string; lat: number; lng: number; online: boolean; approved: boolean; suspended: boolean; account: BankAccount; signupPaid: boolean; sign: SignStatus; badgeNo: string; phone: string; sub: Membership }
 export interface OrderLine { menuId: string; name: string; unit: number; qty: number; options: string[]; note: string }
 export interface HistoryEntry { status: OrderStatus | "NOTE"; at: number; by: DemoRole | "system"; reason?: string }
 export interface Order {
@@ -98,8 +98,8 @@ export function initialState(): DemoState {
       commissionPercent: 1, billGraceDays: 3, billMinimum: 50, riderSignupFee: 199, riderMonthlyFee: 99, maxItemsPerOrder: 10, providerFeePercent: null, providerDown: false, maxDeliveryKm: 8, dispatchInitialKm: 3, dispatchStepKm: 1, dispatchStepMin: 2, dispatchMaxKm: 10 },
     restaurants,
     riders: [
-      ...seed.riders.map((r, i) => ({ ...r, approved: true, suspended: false, signupPaid: true, sign: "delivered" as SignStatus, badgeNo: `R-${String(i + 1).padStart(4, "0")}`, sub: { status: "active" as const, until: t + (25 - i) * DAY }, account: { bank: BANKS[(i + 3) % BANKS.length], last4: String(2000 + i * 457).slice(-4), name: r.name } })),
-      { id: "d11", name: "ไรเดอร์ใหม่ (ทดสอบสมัคร)", lat: 13.713, lng: 100.409, online: false, approved: true, suspended: false, signupPaid: false, sign: "none", badgeNo: "R-0011", sub: { status: "unpaid", until: t }, account: { bank: "ออมสิน", last4: "5511", name: "ไรเดอร์ใหม่" } },
+      ...seed.riders.map((r, i) => ({ ...r, approved: true, suspended: false, signupPaid: true, sign: "delivered" as SignStatus, badgeNo: `R-${String(i + 1).padStart(4, "0")}`, phone: `080-000-00${String(i + 1).padStart(2, "0")}`, sub: { status: "active" as const, until: t + (25 - i) * DAY }, account: { bank: BANKS[(i + 3) % BANKS.length], last4: String(2000 + i * 457).slice(-4), name: r.name } })),
+      { id: "d11", name: "ไรเดอร์ใหม่ (ทดสอบสมัคร)", lat: 13.713, lng: 100.409, online: false, approved: true, suspended: false, signupPaid: false, sign: "none", badgeNo: "R-0011", phone: "080-000-0011", sub: { status: "unpaid", until: t }, account: { bank: "ออมสิน", last4: "5511", name: "ไรเดอร์ใหม่" } },
     ],
     orders: [], sessions: [], refunds: [], transfers: [], commissions: [], bills: [], webhooks: [], logs: [], notices: [],
     addresses: [
@@ -503,13 +503,13 @@ export const actions = {
     setStatus(s, o, "READY_FOR_PICKUP", "merchant");
     if (o.riderId) notify(s, "rider", o.riderId, `อาหาร #${o.no} พร้อมแล้ว มารับที่ร้านได้เลย`, o.id);
   },
-  /** STEP 6 — restaurant checks the rider's neck badge (name + badge no.) and the Order ID shown on the rider's phone */
-  merchantHandover(s: DemoState, orderId: string, typedNo: string, badgeChecked: boolean) {
+  /** STEP 6 — restaurant ticks two checks: rider's neck badge (name + badge no.) and the Order ID on the rider's phone */
+  merchantHandover(s: DemoState, orderId: string, badgeChecked: boolean, orderIdChecked: boolean) {
     const o = order(s, orderId);
     if (o.status !== "READY_FOR_PICKUP") fail("อาหารยังไม่พร้อม");
     if (!o.riderId) fail("ยังไม่มีไรเดอร์รับงาน");
     if (!badgeChecked) fail("กรุณาตรวจป้ายคล้องคอไรเดอร์ก่อน (ชื่อและรหัสบัตรต้องตรงกับในระบบ)");
-    if (typedNo.trim().toUpperCase().replace(/^#/, "") !== o.no && typedNo.trim() !== o.no.slice(-4)) fail("Order ID ไม่ตรงกับออเดอร์นี้");
+    if (!orderIdChecked) fail("กรุณาตรวจ Order ID บนมือถือไรเดอร์ให้ตรงกับออเดอร์นี้ก่อน");
     const rd = rider(s, o.riderId!);
     setStatus(s, o, "DELIVERING", "merchant", `ตรวจป้ายคล้องคอ ${rd.badgeNo} และ Order ID แล้ว · ไรเดอร์รับอาหาร (PICKED_UP)`);
     notify(s, "customer", "c1", "ไรเดอร์รับอาหารแล้ว กำลังจัดส่ง", o.id);

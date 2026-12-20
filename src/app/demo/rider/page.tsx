@@ -125,7 +125,7 @@ function CurrentJob({ id }: { id: string }) {
         <div className="rounded-2xl bg-ink p-5 text-center text-white">
           <p className="text-sm text-white/70">แสดง Order ID ให้ร้านตรวจ</p><p className="mt-1 text-4xl font-bold tracking-wider">{o.no}</p>
           <p className="mt-2 flex items-center justify-center gap-1 text-xs text-white/80"><BadgeCheck className="h-4 w-4" />คล้องป้ายบัตรไรเดอร์ให้ร้านเห็น · รหัส {s.riders.find((x) => x.id === o.riderId)?.badgeNo}</p>
-          <p className="mt-1 text-xs text-white/70">ร้านตรวจป้ายคล้องคอและพิมพ์ Order ID เพื่อยืนยันส่งมอบอาหาร</p>
+          <p className="mt-1 text-xs text-white/70">ร้านตรวจป้ายคล้องคอและ Order ID นี้ แล้วติ๊กยืนยันส่งมอบอาหาร</p>
         </div>
       )}
       {o.status === "DELIVERING" && <Button block size="lg" onClick={() => act((d) => actions.riderArrived(d, o.id), "ถึงจุดส่งแล้ว")}>ถึงจุดส่งลูกค้าแล้ว</Button>}

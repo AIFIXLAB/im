@@ -1,7 +1,7 @@
 "use client";
 import Link from "next/link";
 import { useParams } from "next/navigation";
-import { Bike, Check, ChevronLeft, Star } from "lucide-react";
+import { Bike, Check, ChevronLeft, Phone, Star } from "lucide-react";
 import { useAct, useDemo } from "@/demo/store";
 import { actions, session } from "@/demo/engine";
 import { CustomerTabs } from "@/demo/ui/customer-nav";
@@ -42,7 +42,8 @@ export default function DemoTracking() {
           rider={o.status === "DELIVERING" ? { lat: (r.lat + o.addressLat) / 2, lng: (r.lng + o.addressLng) / 2 } : { lat: o.addressLat, lng: o.addressLng }} />
       )}
       {rider && <Card><CardBody className="flex items-center gap-3"><span className="grid h-11 w-11 place-items-center rounded-full bg-brand-light text-brand"><Bike className="h-5 w-5" /></span>
-        <div className="flex-1"><p className="font-semibold">{rider.name}</p><p className="flex items-center gap-1 text-xs text-ink-muted"><Star className="h-3 w-3 fill-warn text-warn" />4.9 · ไรเดอร์ IM</p></div></CardBody></Card>}
+        <div className="flex-1"><p className="font-semibold">{rider.name}</p><p className="flex items-center gap-1 text-xs text-ink-muted"><Star className="h-3 w-3 fill-warn text-warn" />4.9 · ไรเดอร์ IM · บัตร {rider.badgeNo}</p><p className="text-sm">{rider.phone}</p></div>
+        <a href={`tel:${rider.phone.replace(/-/g, "")}`} aria-label={`โทรหา ${rider.name}`} className="grid h-11 w-11 place-items-center rounded-full bg-success text-white"><Phone className="h-5 w-5" /></a></CardBody></Card>}
 
       <Card><CardBody>
         {closed ? <div className="rounded-xl bg-danger-light p-3 text-sm"><p className="font-semibold text-danger">ออเดอร์ถูกยกเลิก</p><p>เหตุผล: {o.cancelReason}</p>

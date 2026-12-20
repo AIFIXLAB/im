@@ -68,7 +68,7 @@ function Orders() {
   const { s } = useDemo(); const act = useAct(); const [q, setQ] = useState("");
   const list = s.orders.filter((o) => !q || o.no.includes(q.toUpperCase()) || s.sessions.some((x) => x.orderId === o.id && x.txId.includes(q.toUpperCase())));
   return (
-    <Card><CardHeader title="ออเดอร์ทั้งหมด" action={<Input className="h-9 w-64" placeholder="ค้นหา Order ID / Transaction ID" value={q} onChange={(e) => setQ(e.target.value)} />} /><CardBody>
+    <Card><CardHeader title="ออเดอร์ทั้งหมด" action={<Input className="h-9 !w-64 max-w-full" placeholder="ค้นหา Order ID / Transaction ID" value={q} onChange={(e) => setQ(e.target.value)} />} /><CardBody>
       {!list.length ? <EmptyState title="ไม่พบออเดอร์" /> : <div className="overflow-x-auto"><table className="w-full min-w-[760px] text-sm">
         <thead className="text-left text-xs text-ink-muted"><tr><th className="py-2">Order</th><th>ร้าน</th><th>ไรเดอร์</th><th>QR อาหาร</th><th>QR ส่ง</th><th>สถานะ</th><th>ปัญหา</th><th /></tr></thead>
         <tbody className="divide-y divide-line">{list.map((o) => { const f = session(s, o.foodSessionId); const d = session(s, o.deliverySessionId); return (
@@ -93,7 +93,7 @@ function Sessions() {
     <Card><CardHeader title={`ธุรกรรม QR (${list.length})`} action={<div className="flex flex-wrap gap-2">
       <select className={sel} value={type} onChange={(e) => setType(e.target.value)}><option value="">ทุกประเภท</option><option value="food">ค่าอาหาร</option><option value="delivery">ค่าส่ง</option><option value="subscription">ค่าสมาชิก</option><option value="commission">ค่าบริการรายสัปดาห์</option><option value="rider_signup">ค่าสมัครไรเดอร์</option><option value="rider_monthly">ค่าบริการไรเดอร์</option></select>
       <select className={sel} value={st} onChange={(e) => setSt(e.target.value)}><option value="">ทุกสถานะ</option><option value="paid">ชำระสำเร็จ</option><option value="pending">รอชำระ</option><option value="expired">หมดอายุ</option><option value="unknown">ไม่ทราบผล (ขัดข้อง)</option><option value="cancelled">ยกเลิก</option><option value="anomaly">ผิดปกติ / ชำระซ้ำ</option></select>
-      <Input className="h-9 w-52" placeholder="Order ID / Tx ID" value={q} onChange={(e) => setQ(e.target.value)} /></div>} />
+      <Input className="h-9 !w-52 max-w-full" placeholder="Order ID / Tx ID" value={q} onChange={(e) => setQ(e.target.value)} /></div>} />
       <CardBody>{!list.length ? <EmptyState title="ยังไม่มีธุรกรรม" /> : <div className="overflow-x-auto"><table className="w-full min-w-[860px] text-sm">
         <thead className="text-left text-xs text-ink-muted"><tr><th className="py-2">Transaction ID</th><th>ประเภท</th><th>Order</th><th>เข้าบัญชีผู้รับ</th><th>ยอด</th><th>สร้าง</th><th>หมดอายุ</th><th>ชำระ</th><th>สถานะ</th><th>Provider Ref</th><th /></tr></thead>
         <tbody className="divide-y divide-line">{list.map((x) => (
@@ -145,7 +145,7 @@ function Bills() {
           <li key={r.id} className="flex items-center gap-2 py-1.5"><span className="flex-1">{r.name}</span><Badge tone={SIGN[r.sign][1]}>{SIGN[r.sign][0]}</Badge>
             {r.sign === "to_make" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.markSign(d, "merchant", r.id), "บันทึกส่งป้ายแล้ว")}>ส่งแล้ว</Button>}</li>))}</ul></CardBody></Card>
         <Card><CardHeader title="ป้ายคล้องคอ / บัตรไรเดอร์" subtitle="ไรเดอร์ต้องได้รับก่อนออนไลน์ · ร้านใช้ตรวจตอนรับอาหาร" /><CardBody><ul className="divide-y divide-line text-sm">{s.riders.map((r) => (
-          <li key={r.id} className="flex items-center gap-2 py-1.5"><span className="flex-1">{r.name}<span className="block text-xs text-ink-muted">รหัส {r.badgeNo} · ค่าสมัคร {r.signupPaid ? "ชำระแล้ว" : "ยังไม่ชำระ"} · รายเดือน {r.sub.status === "active" ? `ถึง ${new Date(r.sub.until).toLocaleDateString("th-TH")}` : r.sub.status === "expired" ? "หมดอายุ" : "-"}</span></span><Badge tone={SIGN[r.sign][1]}>{SIGN[r.sign][0]}</Badge>
+          <li key={r.id} className="flex items-center gap-2 py-1.5"><span className="flex-1">{r.name}<span className="block text-xs text-ink-muted">รหัส {r.badgeNo} · {r.phone} · ค่าสมัคร {r.signupPaid ? "ชำระแล้ว" : "ยังไม่ชำระ"} · รายเดือน {r.sub.status === "active" ? `ถึง ${new Date(r.sub.until).toLocaleDateString("th-TH")}` : r.sub.status === "expired" ? "หมดอายุ" : "-"}</span></span><Badge tone={SIGN[r.sign][1]}>{SIGN[r.sign][0]}</Badge>
             {r.sign === "to_make" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.markSign(d, "rider", r.id), "บันทึกส่งป้ายแล้ว")}>ส่งแล้ว</Button>}</li>))}</ul></CardBody></Card>
       </div>
     </div>
@@ -189,8 +189,8 @@ function People() {
 function Settings() {
   const { s, reset } = useDemo(); const act = useAct();
   const field = (k: keyof DemoSettings, label: string, hint?: string) => (
-    <label key={k} className="flex items-center gap-3 border-t border-line py-2 text-sm"><span className="flex-1">{label}{hint && <span className="block text-xs text-ink-muted">{hint}</span>}</span>
-      <Input className="h-9 w-28" type="number" value={s.settings[k] == null ? "" : String(s.settings[k])} placeholder="ว่าง"
+    <label key={k} className="flex items-center gap-3 border-t border-line py-2 text-sm"><span className="min-w-0 flex-1">{label}{hint && <span className="block text-xs text-ink-muted">{hint}</span>}</span>
+      <Input className="h-9 !w-28 shrink-0" type="number" value={s.settings[k] == null ? "" : String(s.settings[k])} placeholder="ว่าง"
         onChange={(e) => act((d) => actions.updateSettings(d, { [k]: e.target.value === "" ? null : Number(e.target.value) } as Partial<DemoSettings>))} /></label>
   );
   return (

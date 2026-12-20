@@ -59,7 +59,7 @@ export default function DemoMerchant() {
 
 function OrderCard({ o }: { o: Order }) {
   const { s } = useDemo(); const act = useAct();
-  const [prep, setPrep] = useState("15"); const [no, setNo] = useState(""); const [badge, setBadge] = useState(false);
+  const [prep, setPrep] = useState("15"); const [idOk, setIdOk] = useState(false); const [badge, setBadge] = useState(false);
   const food = session(s, o.foodSessionId);
   const rider = s.riders.find((x) => x.id === o.riderId);
   return (
@@ -67,10 +67,10 @@ function OrderCard({ o }: { o: Order }) {
       <div className="flex items-center justify-between"><b>#{o.no}</b><DStatus status={o.status} /></div>
       {o.lines.map((l, i) => <p key={i}>{l.qty}x {l.name}{l.options.length > 0 && <span className="text-xs text-ink-muted"> ({l.options.join(", ")})</span>}{l.note && <span className="block text-xs text-warn">“{l.note}”</span>}</p>)}
       <p className="border-t border-line pt-1">ค่าอาหาร (ร้านได้รับเต็ม): <b>{baht(o.foodAmount)}</b></p>
-      {rider && <p className="text-xs text-ink-muted">ไรเดอร์: {rider.name} · บัตร {rider.badgeNo}</p>}
+      {rider && <p className="text-xs text-ink-muted">ไรเดอร์: {rider.name} · บัตร {rider.badgeNo}<br />โทร <a className="whitespace-nowrap text-info underline" href={`tel:${rider.phone.replace(/-/g, "")}`}>{rider.phone}</a></p>}
       {o.needsRider && <Badge tone="orange">ไรเดอร์ยกเลิก · กำลังหาคนใหม่</Badge>}
       {o.status === "PENDING_RESTAURANT" && <>
-        <div className="flex items-center gap-2"><span className="text-xs">เวลาเตรียม</span><Input className="h-9 w-20" type="number" value={prep} onChange={(e) => setPrep(e.target.value)} />นาที</div>
+        <div className="flex items-center gap-2"><span className="text-xs">เวลาเตรียม</span><Input className="h-9 !w-20 shrink-0" type="number" value={prep} onChange={(e) => setPrep(e.target.value)} />นาที</div>
         <div className="grid grid-cols-2 gap-2">
           <Button size="sm" onClick={() => act((d) => actions.merchantAccept(d, o.id, Number(prep) || 15), "รับออเดอร์แล้ว · กำลังหาไรเดอร์")}>รับออเดอร์</Button>
           <Button size="sm" variant="outline" onClick={() => { const r = prompt("เหตุผลที่ปฏิเสธ"); if (r) act((d) => actions.merchantReject(d, o.id, r), "ปฏิเสธออเดอร์แล้ว"); }}>ปฏิเสธ</Button>
@@ -80,11 +80,13 @@ function OrderCard({ o }: { o: Order }) {
       {o.status === "FOOD_PAID" && <Button size="sm" block onClick={() => act((d) => actions.merchantPrepare(d, o.id), "เริ่มเตรียมอาหาร")}><ClipboardCheck className="h-4 w-4" />ยืนยันชำระแล้ว · เริ่มทำอาหาร</Button>}
       {o.status === "PREPARING" && <Button size="sm" variant="success" block onClick={() => act((d) => actions.merchantReady(d, o.id), "แจ้งไรเดอร์แล้ว")}>อาหารพร้อมรับ</Button>}
       {o.status === "READY_FOR_PICKUP" && (o.riderId ? <>
-        <div className="rounded-lg bg-surface p-2 text-xs"><p className="font-semibold">1. ตรวจป้ายคล้องคอไรเดอร์</p><p>ต้องเป็น <b>{rider?.name}</b> · รหัสบัตร <b>{rider?.badgeNo}</b></p>
-          <label className="mt-1 flex items-center gap-2"><input type="checkbox" checked={badge} onChange={(e) => setBadge(e.target.checked)} />ป้ายคล้องคอตรงกับข้อมูลนี้</label></div>
-        <p className="text-xs font-semibold">2. ตรวจ Order ID บนมือถือไรเดอร์ แล้วพิมพ์ที่นี่</p>
-        <div className="flex gap-2"><Input className="h-9" placeholder={`เช่น ${o.no}`} value={no} onChange={(e) => setNo(e.target.value)} />
-          <Button size="sm" className="shrink-0 whitespace-nowrap" onClick={() => act((d) => actions.merchantHandover(d, o.id, no, badge), "ส่งมอบให้ไรเดอร์แล้ว")}>ส่งมอบ</Button></div></>
+        <div className="space-y-2 rounded-lg bg-surface p-2 text-xs">
+          <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#FF5A00]" checked={badge} onChange={(e) => setBadge(e.target.checked)} />
+            <span>ป้ายคล้องคอตรง: <b>{rider?.name}</b> · บัตร <b>{rider?.badgeNo}</b></span></label>
+          <label className="flex items-start gap-2"><input type="checkbox" className="mt-0.5 h-4 w-4 accent-[#FF5A00]" checked={idOk} onChange={(e) => setIdOk(e.target.checked)} />
+            <span>Order ID บนมือถือไรเดอร์ตรง: <b className="text-sm">#{o.no}</b></span></label>
+        </div>
+        <Button size="sm" block disabled={!badge || !idOk} onClick={() => act((d) => actions.merchantHandover(d, o.id, badge, idOk), "ส่งมอบให้ไรเดอร์แล้ว")}>ส่งมอบอาหารให้ไรเดอร์</Button></>
         : <p className="text-xs text-warn">รอไรเดอร์คนใหม่มารับ</p>)}
       {["SEARCHING_RIDER", "AWAITING_FOOD_PAYMENT", "FOOD_PAID", "PREPARING", "READY_FOR_PICKUP"].includes(o.status) &&
         <button className="text-xs text-ink-muted underline" onClick={() => { const r = prompt(food?.status === "paid" ? "เหตุผลที่ยกเลิก (ลูกค้าจะได้รับเงินคืน)" : "เหตุผลที่ยกเลิก"); if (r) act((d) => actions.cancel(d, o.id, "merchant", r), "ยกเลิกแล้ว"); }}>ยกเลิกออเดอร์</button>}

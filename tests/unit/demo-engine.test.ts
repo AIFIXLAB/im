@@ -64,8 +64,8 @@ describe("QR payment flow", () => {
   it("T9–T11 pickup (Order ID check) → arrive → delivery QR to rider → handover → DELIVERED", () => {
     const { s, id } = setup(); const q = toFoodQr(s, id); A.payWithWebhook(s, q.id);
     A.merchantPrepare(s, id); A.merchantReady(s, id);
-    expect(() => A.merchantHandover(s, id, "IM999", true)).toThrow();
-    A.merchantHandover(s, id, order(s, id).no, true);
+    expect(() => A.merchantHandover(s, id, true, false)).toThrow();
+    A.merchantHandover(s, id, true, true);
     expect(() => A.riderRequestDeliveryQr(s, id)).toThrow(); // not at customer yet
     A.riderArrived(s, id); A.riderRequestDeliveryQr(s, id);
     const d = session(s, order(s, id).deliverySessionId)!;
@@ -76,7 +76,7 @@ describe("QR payment flow", () => {
   });
   it("T12 delivery QR expiry → rider may issue a new one", () => {
     const { s, id } = setup(); const q = toFoodQr(s, id); A.payWithWebhook(s, q.id);
-    A.merchantPrepare(s, id); A.merchantReady(s, id); A.merchantHandover(s, id, order(s, id).no, true); A.riderArrived(s, id); A.riderRequestDeliveryQr(s, id);
+    A.merchantPrepare(s, id); A.merchantReady(s, id); A.merchantHandover(s, id, true, true); A.riderArrived(s, id); A.riderRequestDeliveryQr(s, id);
     A.timeTravel(s, 11); tick(s);
     expect(order(s, id).status).toBe("ARRIVED_AT_CUSTOMER");
     A.riderRequestDeliveryQr(s, id);
@@ -174,8 +174,8 @@ describe("199/month + 1% per order, weekly bill, rider sign-up and badges", () =
   it("restaurant must check the rider's neck badge at pickup", () => {
     const { s, id } = paidOrder();
     A.merchantPrepare(s, id); A.merchantReady(s, id);
-    expect(() => A.merchantHandover(s, id, order(s, id).no, false)).toThrow();
-    A.merchantHandover(s, id, order(s, id).no, true);
+    expect(() => A.merchantHandover(s, id, false, true)).toThrow();
+    A.merchantHandover(s, id, true, true);
     expect(order(s, id).status).toBe("DELIVERING");
   });
   it("delivery QR includes the bank fee so the rider still gets the full rider fee", () => {
