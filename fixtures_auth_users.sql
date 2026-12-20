@@ -1,0 +1,26 @@
+-- Local-only: fake auth users (no passwords) so seed_test_data() can run on plain Postgres
+insert into auth.users(email) values ('customer.test@im.local');
+insert into auth.users(email) values ('merchant.test@im.local');
+insert into auth.users(email) values ('rider.test@im.local');
+insert into auth.users(email) values ('admin.test@im.local');
+insert into auth.users(email) values ('pending.merchant@im.local');
+insert into auth.users(email) values ('pending.rider@im.local');
+insert into auth.users(email) values ('merchant02.test@im.local');
+insert into auth.users(email) values ('merchant03.test@im.local');
+insert into auth.users(email) values ('merchant04.test@im.local');
+insert into auth.users(email) values ('merchant05.test@im.local');
+insert into auth.users(email) values ('merchant06.test@im.local');
+insert into auth.users(email) values ('merchant07.test@im.local');
+insert into auth.users(email) values ('merchant08.test@im.local');
+insert into auth.users(email) values ('merchant09.test@im.local');
+insert into auth.users(email) values ('merchant10.test@im.local');
+insert into auth.users(email) values ('rider02.test@im.local');
+insert into auth.users(email) values ('rider03.test@im.local');
+insert into auth.users(email) values ('rider04.test@im.local');
+insert into auth.users(email) values ('rider05.test@im.local');
+insert into auth.users(email) values ('rider06.test@im.local');
+insert into auth.users(email) values ('rider07.test@im.local');
+insert into auth.users(email) values ('rider08.test@im.local');
+insert into auth.users(email) values ('rider09.test@im.local');
+insert into auth.users(email) values ('rider10.test@im.local');
+insert into auth.users(email, raw_user_meta_data) values ('hacker@im.local', '{"requested_roles":["admin","rider"]}');
