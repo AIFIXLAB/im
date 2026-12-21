@@ -1,16 +1,21 @@
 "use client";
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from "react";
-import { DemoError, initialState, now, tick, type DemoState } from "./engine";
+import { DemoError, initialState, now, restoreState, tick, type DemoState } from "./engine";
 import { useToast } from "@/components/ui/toast";
 
-const KEY = "im.demo.v5";
+const KEY = "im.demo.v6";
+const OLD_KEYS = ["im.demo.v5"];
 type Ctx = { s: DemoState; run: <T>(fn: (draft: DemoState) => T, ok?: string) => T | undefined; reset: () => void; ready: boolean };
 const DemoCtx = createContext<Ctx | null>(null);
 
 function load(): DemoState {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) { const p = JSON.parse(raw) as DemoState; if (p.version === 5) return p; }
+    if (raw) { const p = restoreState(JSON.parse(raw)); if (p) return p; }
+    for (const k of OLD_KEYS) { // data saved by an earlier build
+      const old = localStorage.getItem(k);
+      if (old) { localStorage.removeItem(k); const p = restoreState(JSON.parse(old)); if (p) return p; }
+    }
   } catch { /* corrupted → fresh */ }
   return initialState();
 }

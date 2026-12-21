@@ -41,7 +41,7 @@ export default function DemoCustomerHome() {
           <span className="flex-1 text-sm"><b>#{o.no}</b> · {s.restaurants.find((r) => r.id === o.restaurantId)?.name}<br />{o.status.startsWith("AWAITING") ? "แตะเพื่อสแกน QR ชำระเงิน" : "แตะเพื่อติดตามสถานะ"}</span><DStatus status={o.status} />
         </Link>
       ))}
-      <div className="mt-3"><NoticeList role="customer" targetId="c1" /></div>
+      <div className="mt-3"><NoticeList role="customer" targetId={s.actingCustomerId} /></div>
       <div className="no-scrollbar mt-4 flex gap-2 overflow-x-auto">
         <button onClick={() => setCat(null)} className={cn("flex w-[70px] shrink-0 flex-col items-center justify-center rounded-2xl bg-white p-2 text-[11px] shadow-card", !cat && "ring-2 ring-brand")}><span className="grid h-10 w-10 place-items-center rounded-full bg-brand-light text-sm font-bold text-brand">ALL</span>ทั้งหมด</button>
         {Object.entries(seed.categories).map(([k, v]) => (

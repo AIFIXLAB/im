@@ -7,11 +7,12 @@ import { EmptyState } from "@/components/common/states";
 import { baht } from "@/lib/utils/format";
 export default function DemoOrders() {
   const { s } = useDemo();
+  const mine = s.orders.filter((o) => o.customerId === s.actingCustomerId);
   return (
     <div className="pb-20">
       <h1 className="mb-3 text-xl font-bold">ออเดอร์ของฉัน</h1>
-      {!s.orders.length ? <EmptyState title="ยังไม่มีออเดอร์" action={<Link href="/demo/customer" className="text-brand">สั่งอาหาร</Link>} /> : (
-        <div className="space-y-2">{s.orders.map((o) => (
+      {!mine.length ? <EmptyState title="ยังไม่มีออเดอร์" action={<Link href="/demo/customer" className="text-brand">สั่งอาหาร</Link>} /> : (
+        <div className="space-y-2">{mine.map((o) => (
           <Link key={o.id} href={`/demo/customer/orders/${o.id}`} className="block rounded-2xl bg-white p-3 shadow-card">
             <div className="flex items-center justify-between"><b>{s.restaurants.find((r) => r.id === o.restaurantId)?.name}</b><DStatus status={o.status} /></div>
             <p className="text-sm text-ink-muted">#{o.no} · {time(o.placedAt)} · {o.lines.map((l) => `${l.qty}x ${l.name}`).join(", ")}</p>

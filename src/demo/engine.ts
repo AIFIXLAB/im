@@ -30,7 +30,7 @@ export interface Rider { id: string; name: string; lat: number; lng: number; onl
 export interface OrderLine { menuId: string; name: string; unit: number; qty: number; options: string[]; note: string }
 export interface HistoryEntry { status: OrderStatus | "NOTE"; at: number; by: DemoRole | "system"; reason?: string }
 export interface Order {
-  id: string; no: string; restaurantId: string; riderId: string | null; status: OrderStatus; lines: OrderLine[];
+  id: string; no: string; customerId: string; restaurantId: string; riderId: string | null; status: OrderStatus; lines: OrderLine[];
   foodSubtotal: number; foodDiscount: number; foodAmount: number; riderFee: number; deliveryAmount: number; distanceKm: number;
   address: string; addressLat: number; addressLng: number; note: string; prepMinutes: number;
   placedAt: number; dispatchAt: number | null; needsRider: boolean; issue: string | null; cancelReason: string | null;
@@ -60,12 +60,16 @@ export interface DemoSettings {
   providerFeePercent: number | null; providerDown: boolean;
   maxDeliveryKm: number | null; dispatchInitialKm: number; dispatchStepKm: number; dispatchStepMin: number; dispatchMaxKm: number;
 }
+/** Customer account. Marketing messages only go to customers who opted in (PDPA consent), default off. */
+export interface Customer { id: string; name: string; phone: string; email: string; joinedAt: number; marketingConsent: boolean;
+  /** orders made before this demo session (simulated history) */ past: { orders: number; spent: number; lastAt: number | null } }
+export interface Promotion { id: string; text: string; at: number; target: string; sent: number }
 export interface DemoState {
-  version: 5; clockOffset: number; seq: number; billSeq: number; billedThrough: number;
+  version: 6; clockOffset: number; seq: number; billSeq: number; billedThrough: number;
   settings: DemoSettings; restaurants: Restaurant[]; riders: Rider[]; orders: Order[]; sessions: QrSession[];
   refunds: Refund[]; transfers: Transfer[]; commissions: Commission[]; bills: Bill[]; webhooks: Webhook[]; logs: LogEntry[]; notices: Notice[];
   addresses: Address[]; selectedAddressId: string; cart: { restaurantId: string | null; lines: CartLine[] };
-  favorites: string[]; actingRestaurantId: string; actingRiderId: string;
+  favorites: string[]; actingRestaurantId: string; actingRiderId: string; actingCustomerId: string; customers: Customer[]; promotions: Promotion[];
 }
 
 export class DemoError extends Error {}
@@ -83,6 +87,28 @@ const BANKS = ["กสิกรไทย", "ไทยพาณิชย์", "�
 export const accountLabel = (a: BankAccount) => `${a.bank} xxx-x-x${a.last4} (${a.name})`;
 
 // ---------- seed ----------
+/** Loads data saved by an older demo build: fills fields added later from defaults; returns null if it cannot be used */
+export function restoreState(raw: unknown): DemoState | null {
+  try {
+    const p = raw as Partial<DemoState> & Record<string, unknown>;
+    if (!p || typeof p !== "object" || typeof p.version !== "number" || p.version < 5) return null;
+    const base = initialState() as unknown as Record<string, unknown>;
+    const out = { ...base, ...p } as Record<string, unknown>;
+    out.settings = { ...(base.settings as object), ...(p.settings ?? {}) };
+    const fill = <T extends { id: string }>(list: T[] | undefined, defs: T[]) =>
+      (list ?? defs).map((x, i) => ({ ...(defs.find((d) => d.id === x.id) ?? defs[Math.min(i, defs.length - 1)]), ...x }));
+    const b = base as unknown as DemoState;
+    out.restaurants = fill(p.restaurants, b.restaurants);
+    out.riders = fill(p.riders, b.riders);
+    out.customers = fill(p.customers, b.customers);
+    out.orders = (p.orders ?? []).map((o) => ({ ...o, customerId: o.customerId ?? "c1" }));
+    out.version = 6;
+    const s = out as unknown as DemoState;
+    tick(structuredClone(s)); // must run without errors, otherwise start fresh
+    return s;
+  } catch { return null; }
+}
+
 export function initialState(): DemoState {
   const t = Date.now();
   const restaurants: Restaurant[] = seed.restaurants.map((r, i) => ({
@@ -93,7 +119,7 @@ export function initialState(): DemoState {
   restaurants.push({ id: "r11", name: "ร้านใหม่รอตรวจ", description: "ร้านสมัครใหม่ (รอแอดมินอนุมัติ)", categories: ["thai"], lat: 13.714, lng: 100.408,
     cover: "/assets/illustrations/shop.webp", rating: 0, ratingCount: 0, items: [], account: { bank: "กสิกรไทย", last4: "0000", name: "ร้านใหม่รอตรวจ" }, open: false, verification: "pending", sub: { status: "unpaid", until: t }, sign: "none" });
   return {
-    version: 5, clockOffset: 0, seq: 10000001, billSeq: 1, billedThrough: weekStart(t),
+    version: 6, clockOffset: 0, seq: 10000001, billSeq: 1, billedThrough: weekStart(t),
     settings: { riderRatePerKm: 5, riderMinFee: 25, qrExpiryMinutes: 10, riderSearchTimeoutMin: 15, merchantMonthlyFee: 199,
       commissionPercent: 1, billGraceDays: 3, billMinimum: 50, riderSignupFee: 199, riderMonthlyFee: 99, maxItemsPerOrder: 10, providerFeePercent: null, providerDown: false, maxDeliveryKm: 8, dispatchInitialKm: 3, dispatchStepKm: 1, dispatchStepMin: 2, dispatchMaxKm: 10 },
     restaurants,
@@ -106,7 +132,12 @@ export function initialState(): DemoState {
       { id: "a1", label: "บ้าน", line: "ซอยเพชรเกษม 63 แขวงบางแค (บ้านเลขที่ 99)", lat: 13.718, lng: 100.414 },
       { id: "a2", label: "ที่ทำงาน", line: "ถนนกาญจนาภิเษก บางแค ตึก A ชั้น 3", lat: 13.702, lng: 100.4 },
     ],
-    selectedAddressId: "a1", cart: { restaurantId: null, lines: [] }, favorites: [], actingRestaurantId: "r1", actingRiderId: "d1",
+    selectedAddressId: "a1", cart: { restaurantId: null, lines: [] }, favorites: [], actingRestaurantId: "r1", actingRiderId: "d1", actingCustomerId: "c1", promotions: [],
+    customers: [
+      { id: "c1", name: "สมใจ รักอิ่ม", phone: "081-000-0001", email: "customer01@im.local", joinedAt: t - 90 * DAY, marketingConsent: true, past: { orders: 12, spent: 2140, lastAt: t - 3 * DAY } },
+      { id: "c2", name: "มานี ชอบกิน", phone: "081-000-0002", email: "customer02@im.local", joinedAt: t - 40 * DAY, marketingConsent: false, past: { orders: 3, spent: 450, lastAt: t - 20 * DAY } },
+      { id: "c3", name: "ปิติ หิวบ่อย", phone: "081-000-0003", email: "customer03@im.local", joinedAt: t - 2 * DAY, marketingConsent: true, past: { orders: 0, spent: 0, lastAt: null } },
+    ],
   };
 }
 
@@ -134,6 +165,19 @@ export const riderSubValid = (s: DemoState, rd: Rider) => rd.sub.status === "act
 export const riderReady = (s: DemoState, rd: Rider) => rd.signupPaid && rd.sign === "delivered" && riderSubValid(s, rd);
 export const cartCount = (s: DemoState) => s.cart.lines.reduce((t, l) => t + l.qty, 0);
 const maxItemsMsg = (max: number) => `สั่งได้สูงสุด ${max} รายการต่อ 1 ออเดอร์ (1 ร้าน 1 ไรเดอร์) ถ้าต้องการเพิ่ม กรุณาสั่งเป็นออเดอร์ใหม่`;
+export const customer = (s: DemoState, id: string) => s.customers.find((c) => c.id === id) ?? fail("ไม่พบลูกค้า");
+/** Order history per customer (simulated past history + orders in this demo) — used for profile and promotion targeting */
+export function customerStats(s: DemoState, id: string) {
+  const c = customer(s, id);
+  const mine = s.orders.filter((o) => o.customerId === id);
+  const done = mine.filter((o) => o.status === "DELIVERED");
+  const spent = done.reduce((t, o) => t + o.foodAmount + o.deliveryAmount, 0);
+  const last = mine.reduce<number | null>((m, o) => (m == null || o.placedAt > m ? o.placedAt : m), null);
+  const fav = new Map<string, number>(); done.forEach((o) => fav.set(o.restaurantId, (fav.get(o.restaurantId) ?? 0) + 1));
+  const top = [...fav.entries()].sort((a, b) => b[1] - a[1])[0];
+  return { orders: c.past.orders + done.length, inProgress: mine.filter((o) => ACTIVE.includes(o.status)).length, cancelled: mine.filter((o) => o.status === "CANCELLED" || o.status === "REJECTED").length,
+    spent: round2(c.past.spent + spent), lastAt: last ?? c.past.lastAt, favoriteRestaurantId: top?.[0] ?? null, list: mine };
+}
 export const rider = (s: DemoState, id: string) => s.riders.find((r) => r.id === id) ?? fail("ไม่พบไรเดอร์");
 export const restaurant = (s: DemoState, id: string) => s.restaurants.find((r) => r.id === id) ?? fail("ไม่พบร้าน");
 export const order = (s: DemoState, id: string) => s.orders.find((o) => o.id === id) ?? fail("ไม่พบออเดอร์");
@@ -281,13 +325,13 @@ function confirmPaid(s: DemoState, sess: QrSession, source: "webhook" | "provide
     const pct = s.settings.commissionPercent;
     if (pct) s.commissions.push({ id: uid("cm"), restaurantId: o.restaurantId, orderId: o.id, base: sess.amount, amount: round2((sess.amount * pct) / 100), at: now(s), billId: null });
     notify(s, "merchant", o.restaurantId, `ลูกค้าชำระค่าอาหาร #${o.no} แล้ว เริ่มทำอาหารได้`, o.id);
-    notify(s, "customer", "c1", `ชำระค่าอาหาร ${sess.amount} บาทสำเร็จ ร้านกำลังเริ่มทำอาหาร`, o.id);
+    notify(s, "customer", o.customerId, `ชำระค่าอาหาร ${sess.amount} บาทสำเร็จ ร้านกำลังเริ่มทำอาหาร`, o.id);
     if (o.riderId) notify(s, "rider", o.riderId, `ลูกค้าชำระค่าอาหาร #${o.no} แล้ว เดินทางไปร้านได้`, o.id);
   }
   if (sess.type === "delivery" && o.status === "AWAITING_DELIVERY_PAYMENT") {
     setStatus(s, o, "DELIVERY_PAID", "system", "ยืนยันการชำระค่าส่ง");
     notify(s, "rider", o.riderId!, `ลูกค้าชำระค่าส่ง ${sess.amount} บาทแล้ว ส่งมอบอาหารได้`, o.id);
-    notify(s, "customer", "c1", "ชำระค่าส่งสำเร็จ รับอาหารจากไรเดอร์ได้เลย", o.id);
+    notify(s, "customer", o.customerId, "ชำระค่าส่งสำเร็จ รับอาหารจากไรเดอร์ได้เลย", o.id);
   }
 }
 
@@ -313,7 +357,7 @@ export function tick(s: DemoState): boolean {
         o.cancelReason = "PAYMENT_TIMEOUT";
         setStatus(s, o, "CANCELLED", "system", "PAYMENT_TIMEOUT");
         const rider = o.riderId; o.riderId = null; // release the rider for other jobs
-        notify(s, "customer", "c1", `ออเดอร์ #${o.no} ถูกยกเลิก: ไม่ได้ชำระค่าอาหารภายในเวลา กรุณาสั่งใหม่`, o.id);
+        notify(s, "customer", o.customerId, `ออเดอร์ #${o.no} ถูกยกเลิก: ไม่ได้ชำระค่าอาหารภายในเวลา กรุณาสั่งใหม่`, o.id);
         notify(s, "merchant", o.restaurantId, `ออเดอร์ #${o.no} ยกเลิก (ลูกค้าไม่ชำระเงินในเวลา) ไม่ต้องทำอาหาร`, o.id);
         if (rider) notify(s, "rider", rider, `งาน #${o.no} ยกเลิก (ลูกค้าไม่ชำระเงิน) คุณรับงานอื่นได้แล้ว`, o.id);
       }
@@ -331,7 +375,7 @@ export function tick(s: DemoState): boolean {
       if (o.status === "SEARCHING_RIDER" && o.dispatchAt && t - o.dispatchAt > s.settings.riderSearchTimeoutMin * MIN) {
         o.cancelReason = "NO_RIDER";
         setStatus(s, o, "CANCELLED", "system", "NO_RIDER: ไม่มีไรเดอร์รับงานในเวลาที่กำหนด (ยังไม่มีการเรียกเก็บเงิน)");
-        notify(s, "customer", "c1", `ขออภัย ไม่มีไรเดอร์รับงาน #${o.no} ออเดอร์ถูกยกเลิก (ไม่มีการเรียกเก็บเงิน)`, o.id);
+        notify(s, "customer", o.customerId, `ขออภัย ไม่มีไรเดอร์รับงาน #${o.no} ออเดอร์ถูกยกเลิก (ไม่มีการเรียกเก็บเงิน)`, o.id);
         notify(s, "merchant", o.restaurantId, `#${o.no} ยกเลิก: ไม่มีไรเดอร์`, o.id);
         changed = true;
       }
@@ -409,7 +453,7 @@ export const actions = {
     const pf = s.settings.providerFeePercent;
     const deliveryAmount = pf ? Math.ceil((fee / (1 - pf / 100)) * 100) / 100 : fee;
     const o: Order = {
-      id: uid("o"), no: `IM${s.seq++}`, restaurantId: r.id, riderId: null, status: "PENDING_RESTAURANT", lines,
+      id: uid("o"), no: `IM${s.seq++}`, customerId: s.actingCustomerId, restaurantId: r.id, riderId: null, status: "PENDING_RESTAURANT", lines,
       foodSubtotal: subtotal, foodDiscount: discount, foodAmount: subtotal - discount, riderFee: fee, deliveryAmount, distanceKm: km,
       address: `${a.label}: ${a.line}`, addressLat: a.lat, addressLng: a.lng, note, prepMinutes: 15, placedAt: now(s), dispatchAt: null,
       needsRider: false, issue: null, cancelReason: null, foodSessionId: null, deliverySessionId: null, history: [], reviewed: false,
@@ -427,7 +471,7 @@ export const actions = {
     o.prepMinutes = prep;
     o.dispatchAt = now(s);
     setStatus(s, o, "SEARCHING_RIDER", "merchant", "ร้านยอมรับออเดอร์ · เริ่มค้นหาไรเดอร์");
-    notify(s, "customer", "c1", `${restaurant(s, o.restaurantId).name} รับออเดอร์แล้ว กำลังหาไรเดอร์`, o.id);
+    notify(s, "customer", o.customerId, `${restaurant(s, o.restaurantId).name} รับออเดอร์แล้ว กำลังหาไรเดอร์`, o.id);
     for (const rd of s.riders) if (jobVisible(s, rd, o)) notify(s, "rider", rd.id, `งานใหม่ใกล้คุณ ฿${o.riderFee}`, o.id);
   },
   merchantReject(s: DemoState, orderId: string, reason: string) {
@@ -436,7 +480,7 @@ export const actions = {
     if (o.status !== "PENDING_RESTAURANT") fail("สถานะออเดอร์เปลี่ยนไปแล้ว");
     o.cancelReason = reason;
     setStatus(s, o, "REJECTED", "merchant", reason); // before any QR → nothing to refund
-    notify(s, "customer", "c1", `ร้านไม่สามารถรับออเดอร์ #${o.no}: ${reason} (ยังไม่มีการเรียกเก็บเงิน)`, o.id);
+    notify(s, "customer", o.customerId, `ร้านไม่สามารถรับออเดอร์ #${o.no}: ${reason} (ยังไม่มีการเรียกเก็บเงิน)`, o.id);
   },
 
   /** Atomic claim: first tap wins. Food QR is created only now (merchant accepted + rider assigned). */
@@ -454,9 +498,9 @@ export const actions = {
       try {
         const sess = openSession(s, "food", "merchant", o.restaurantId, o.foodAmount, o.id, null);
         o.foodSessionId = sess.id;
-        notify(s, "customer", "c1", `ไรเดอร์ ${rd.name} รับงานแล้ว กรุณาสแกน QR ชำระค่าอาหาร ${o.foodAmount} บาท`, o.id);
+        notify(s, "customer", o.customerId, `ไรเดอร์ ${rd.name} รับงานแล้ว กรุณาสแกน QR ชำระค่าอาหาร ${o.foodAmount} บาท`, o.id);
       } catch (e) {
-        notify(s, "customer", "c1", "ระบบชำระเงินขัดข้องชั่วคราว ระบบจะสร้าง QR ให้เมื่อกลับมาใช้งานได้", o.id);
+        notify(s, "customer", o.customerId, "ระบบชำระเงินขัดข้องชั่วคราว ระบบจะสร้าง QR ให้เมื่อกลับมาใช้งานได้", o.id);
         log(s, "error", (e as Error).message, o.id);
       }
     } else {
@@ -486,7 +530,7 @@ export const actions = {
     const rd = o.riderId; o.riderId = null; o.needsRider = true; o.dispatchAt = now(s);
     o.history.push({ status: "NOTE", at: now(s), by: "rider", reason: `ไรเดอร์ยกเลิก: ${reason} — กำลังหาไรเดอร์ใหม่` });
     log(s, "event", `RIDER_CANCELLED ${o.no} by ${rd}`, o.id);
-    notify(s, "customer", "c1", `ไรเดอร์ยกเลิกงาน #${o.no} ระบบกำลังหาไรเดอร์ใหม่ (ไม่มีการเรียกเก็บเงินเพิ่ม)`, o.id);
+    notify(s, "customer", o.customerId, `ไรเดอร์ยกเลิกงาน #${o.no} ระบบกำลังหาไรเดอร์ใหม่ (ไม่มีการเรียกเก็บเงินเพิ่ม)`, o.id);
     notify(s, "merchant", o.restaurantId, `ไรเดอร์ยกเลิก #${o.no} กำลังหาคนใหม่`, o.id);
   },
 
@@ -495,7 +539,7 @@ export const actions = {
     const o = order(s, orderId);
     if (o.status !== "FOOD_PAID") fail(o.status === "AWAITING_FOOD_PAYMENT" ? "ยังไม่ได้รับการยืนยันชำระค่าอาหาร — ห้ามเริ่มทำอาหาร" : "สถานะไม่ถูกต้อง");
     setStatus(s, o, "PREPARING", "merchant");
-    notify(s, "customer", "c1", "ร้านกำลังเตรียมอาหาร", o.id);
+    notify(s, "customer", o.customerId, "ร้านกำลังเตรียมอาหาร", o.id);
   },
   merchantReady(s: DemoState, orderId: string) {
     const o = order(s, orderId);
@@ -512,14 +556,14 @@ export const actions = {
     if (!orderIdChecked) fail("กรุณาตรวจ Order ID บนมือถือไรเดอร์ให้ตรงกับออเดอร์นี้ก่อน");
     const rd = rider(s, o.riderId!);
     setStatus(s, o, "DELIVERING", "merchant", `ตรวจป้ายคล้องคอ ${rd.badgeNo} และ Order ID แล้ว · ไรเดอร์รับอาหาร (PICKED_UP)`);
-    notify(s, "customer", "c1", "ไรเดอร์รับอาหารแล้ว กำลังจัดส่ง", o.id);
+    notify(s, "customer", o.customerId, "ไรเดอร์รับอาหารแล้ว กำลังจัดส่ง", o.id);
     notify(s, "rider", o.riderId!, `รับอาหาร #${o.no} แล้ว เดินทางไปหาลูกค้า`, o.id);
   },
   riderArrived(s: DemoState, orderId: string) {
     const o = order(s, orderId);
     if (o.status !== "DELIVERING") fail("สถานะไม่ถูกต้อง");
     setStatus(s, o, "ARRIVED_AT_CUSTOMER", "rider");
-    notify(s, "customer", "c1", "ไรเดอร์ถึงจุดส่งแล้ว", o.id);
+    notify(s, "customer", o.customerId, "ไรเดอร์ถึงจุดส่งแล้ว", o.id);
   },
   /** STEP 7 — delivery QR only when the rider is at the customer and asks to collect */
   riderRequestDeliveryQr(s: DemoState, orderId: string) {
@@ -528,14 +572,14 @@ export const actions = {
     const sess = openSession(s, "delivery", "rider", o.riderId!, o.deliveryAmount, o.id, null);
     o.deliverySessionId = sess.id;
     setStatus(s, o, "AWAITING_DELIVERY_PAYMENT", "rider", "สร้าง QR ค่าส่ง");
-    notify(s, "customer", "c1", `สแกน QR ชำระค่าส่ง ${o.deliveryAmount} บาท ให้ไรเดอร์`, o.id);
+    notify(s, "customer", o.customerId, `สแกน QR ชำระค่าส่ง ${o.deliveryAmount} บาท ให้ไรเดอร์`, o.id);
   },
   /** Handover is only possible after the provider has confirmed the delivery payment */
   riderHandover(s: DemoState, orderId: string) {
     const o = order(s, orderId);
     if (o.status !== "DELIVERY_PAID") fail("ยังไม่ได้รับการยืนยันชำระค่าส่งจากผู้ให้บริการ — ห้ามยืนยันเอง");
     setStatus(s, o, "DELIVERED", "rider", "ส่งมอบอาหารแล้ว");
-    notify(s, "customer", "c1", "จัดส่งสำเร็จ ขอให้อิ่มอร่อย", o.id);
+    notify(s, "customer", o.customerId, "จัดส่งสำเร็จ ขอให้อิ่มอร่อย", o.id);
     notify(s, "merchant", o.restaurantId, `#${o.no} ส่งสำเร็จ`, o.id);
   },
   riderReportFailed(s: DemoState, orderId: string, reason: string) {
@@ -568,7 +612,7 @@ export const actions = {
     o.cancelReason = reason;
     const rider = o.riderId;
     setStatus(s, o, "CANCELLED", by, reason);
-    notify(s, "customer", "c1", `ออเดอร์ #${o.no} ถูกยกเลิก${food?.status === "paid" ? " — ระบบคืนเงินค่าอาหารให้" : ""}`, o.id);
+    notify(s, "customer", o.customerId, `ออเดอร์ #${o.no} ถูกยกเลิก${food?.status === "paid" ? " — ระบบคืนเงินค่าอาหารให้" : ""}`, o.id);
     if (by !== "merchant") notify(s, "merchant", o.restaurantId, `#${o.no} ยกเลิก: ${reason}`, o.id);
     if (rider) notify(s, "rider", rider, `งาน #${o.no} ยกเลิก: ${reason}`, o.id);
     if (by === "admin") log(s, "admin", `ADMIN ยกเลิก ${o.no}: ${reason}`, o.id);
@@ -677,7 +721,32 @@ export const actions = {
     log(s, "admin", `TEST: ทำให้ค่าบริการไรเดอร์ ${rider(s, riderId).name} หมดอายุ`);
   },
 
+  updateCustomer(s: DemoState, patch: { name?: string; phone?: string }) {
+    const c = customer(s, s.actingCustomerId);
+    if (patch.name !== undefined) { if (!patch.name.trim()) fail("กรุณากรอกชื่อ"); c.name = patch.name.trim(); }
+    if (patch.phone !== undefined) { if (!/^0\d{1,2}-?\d{3}-?\d{4}$/.test(patch.phone.trim())) fail("เบอร์โทรไม่ถูกต้อง"); c.phone = patch.phone.trim(); }
+  },
+  setMarketingConsent(s: DemoState, on: boolean) {
+    customer(s, s.actingCustomerId).marketingConsent = on;
+    log(s, "event", `MARKETING_CONSENT ${s.actingCustomerId} → ${on ? "ยินยอม" : "ไม่ยินยอม"}`);
+  },
+
   // ----- admin -----
+  /** Sends an in-app promotion only to opted-in customers matching the filter */
+  sendPromotion(s: DemoState, text: string, minOrders: number, inactiveDays: number | null) {
+    if (!text.trim()) fail("กรุณาพิมพ์ข้อความโปรโมชัน");
+    const t = now(s);
+    const targets = s.customers.filter((c) => {
+      const st = customerStats(s, c.id);
+      return c.marketingConsent && st.orders >= minOrders && (inactiveDays == null || st.lastAt == null || t - st.lastAt >= inactiveDays * DAY);
+    });
+    if (!targets.length) fail("ไม่มีลูกค้าที่ตรงเงื่อนไขและยินยอมรับข่าวสาร");
+    targets.forEach((c) => notify(s, "customer", c.id, `🎁 ${text.trim()}`));
+    const target = `สั่งอย่างน้อย ${minOrders} ครั้ง${inactiveDays != null ? ` · ไม่ได้สั่ง ${inactiveDays} วันขึ้นไป` : ""} · เฉพาะผู้ยินยอม`;
+    s.promotions.unshift({ id: uid("pm"), text: text.trim(), at: t, target, sent: targets.length });
+    log(s, "admin", `ส่งโปรโมชันถึงลูกค้า ${targets.length} คน (${target})`);
+    return targets.length;
+  },
   markSign(s: DemoState, kind: "merchant" | "rider", id: string) {
     const x = kind === "merchant" ? restaurant(s, id) : rider(s, id);
     if (x.sign !== "to_make") fail("ไม่มีป้ายที่ต้องส่ง");

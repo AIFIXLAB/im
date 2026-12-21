@@ -1,19 +1,19 @@
 "use client";
 import { useState } from "react";
 import { useAct, useDemo } from "@/demo/store";
-import { actions, ACTIVE, finance, overdueBills, session, subValid, unbilled, type DemoSettings, type SignStatus } from "@/demo/engine";
+import { actions, ACTIVE, customerStats, finance, overdueBills, session, subValid, unbilled, type DemoSettings, type SignStatus } from "@/demo/engine";
 import { DStatus, time } from "@/demo/ui/parts";
 import { QR_STATUS, QR_TYPE } from "@/demo/ui/labels";
 import { StatCard } from "@/components/common/page-header";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardBody, CardHeader } from "@/components/ui/card";
-import { Input } from "@/components/ui/field";
+import { Input, Textarea } from "@/components/ui/field";
 import { EmptyState } from "@/components/common/states";
 import { baht } from "@/lib/utils/format";
 import { cn } from "@/lib/utils/cn";
 
-const TABS = ["ภาพรวม", "ออเดอร์", "ธุรกรรม QR", "เงินเข้าบัญชี · Refund", "บิลค่าบริการ · ป้าย", "Webhook · Logs", "ร้าน · ไรเดอร์", "ตั้งค่า · ทดสอบ"] as const;
+const TABS = ["ภาพรวม", "ออเดอร์", "ธุรกรรม QR", "เงินเข้าบัญชี · Refund", "บิลค่าบริการ · ป้าย", "ลูกค้า · โปรโมชัน", "Webhook · Logs", "ร้าน · ไรเดอร์", "ตั้งค่า · ทดสอบ"] as const;
 
 export default function DemoAdmin() {
   const [tab, setTab] = useState<(typeof TABS)[number]>("ภาพรวม");
@@ -28,6 +28,7 @@ export default function DemoAdmin() {
       {tab === "ธุรกรรม QR" && <Sessions />}
       {tab === "เงินเข้าบัญชี · Refund" && <Money />}
       {tab === "บิลค่าบริการ · ป้าย" && <Bills />}
+      {tab === "ลูกค้า · โปรโมชัน" && <Customers />}
       {tab === "Webhook · Logs" && <Logs />}
       {tab === "ร้าน · ไรเดอร์" && <People />}
       {tab === "ตั้งค่า · ทดสอบ" && <Settings />}
@@ -147,6 +148,34 @@ function Bills() {
         <Card><CardHeader title="ป้ายคล้องคอ / บัตรไรเดอร์" subtitle="ไรเดอร์ต้องได้รับก่อนออนไลน์ · ร้านใช้ตรวจตอนรับอาหาร" /><CardBody><ul className="divide-y divide-line text-sm">{s.riders.map((r) => (
           <li key={r.id} className="flex items-center gap-2 py-1.5"><span className="flex-1">{r.name}<span className="block text-xs text-ink-muted">รหัส {r.badgeNo} · {r.phone} · ค่าสมัคร {r.signupPaid ? "ชำระแล้ว" : "ยังไม่ชำระ"} · รายเดือน {r.sub.status === "active" ? `ถึง ${new Date(r.sub.until).toLocaleDateString("th-TH")}` : r.sub.status === "expired" ? "หมดอายุ" : "-"}</span></span><Badge tone={SIGN[r.sign][1]}>{SIGN[r.sign][0]}</Badge>
             {r.sign === "to_make" && <Button size="sm" variant="ghost" onClick={() => act((d) => actions.markSign(d, "rider", r.id), "บันทึกส่งป้ายแล้ว")}>ส่งแล้ว</Button>}</li>))}</ul></CardBody></Card>
+      </div>
+    </div>
+  );
+}
+
+function Customers() {
+  const { s } = useDemo(); const act = useAct();
+  const [text, setText] = useState(""); const [minOrders, setMin] = useState("0"); const [inactive, setInactive] = useState("");
+  const rows = s.customers.map((c) => ({ c, st: customerStats(s, c.id) }));
+  return (
+    <div className="grid gap-4 lg:grid-cols-[2fr_1fr]">
+      <Card><CardHeader title={`ลูกค้าทั้งหมด (${rows.length})`} subtitle="จำนวนครั้ง/ยอดรวมนับเฉพาะออเดอร์ที่ส่งสำเร็จ (รวมประวัติจำลองก่อนหน้า)" /><CardBody className="overflow-x-auto">
+        <table className="w-full text-sm"><thead className="text-left text-xs text-ink-muted"><tr><th className="py-1">ลูกค้า</th><th>สั่งสำเร็จ</th><th>ยอดรวม</th><th>ล่าสุด</th><th>กำลังส่ง/ยกเลิก</th><th>รับข่าวสาร</th></tr></thead>
+          <tbody className="divide-y divide-line">{rows.map(({ c, st }) => (
+            <tr key={c.id}><td className="py-2"><b>{c.name}</b><span className="block text-xs text-ink-muted">{c.phone} · {c.email}</span></td>
+              <td>{st.orders} ครั้ง</td><td>{baht(st.spent)}</td><td>{st.lastAt ? new Date(st.lastAt).toLocaleDateString("th-TH") : "-"}</td>
+              <td>{st.inProgress}/{st.cancelled}</td><td><Badge tone={c.marketingConsent ? "green" : "gray"}>{c.marketingConsent ? "ยินยอม" : "ไม่ยินยอม"}</Badge></td></tr>))}</tbody></table>
+      </CardBody></Card>
+      <div className="space-y-4">
+        <Card><CardHeader title="ส่งโปรโมชัน" subtitle="ส่งเป็นการแจ้งเตือนในแอป เฉพาะลูกค้าที่ยินยอมรับข่าวสาร" /><CardBody className="space-y-2 text-sm">
+          <Textarea placeholder="เช่น ส่งฟรีวันนี้ ใช้โค้ด FREESHIP1" value={text} onChange={(e) => setText(e.target.value)} />
+          <label className="flex items-center gap-2">สั่งสำเร็จอย่างน้อย<Input className="h-9 !w-20" type="number" min={0} value={minOrders} onChange={(e) => setMin(e.target.value)} />ครั้ง</label>
+          <label className="flex items-center gap-2">ไม่ได้สั่งมาแล้ว<Input className="h-9 !w-20" type="number" min={0} placeholder="-" value={inactive} onChange={(e) => setInactive(e.target.value)} />วันขึ้นไป</label>
+          <Button block onClick={() => { const n = act((d) => actions.sendPromotion(d, text, Number(minOrders) || 0, inactive === "" ? null : Number(inactive))); if (n) setText(""); }}>ส่งโปรโมชัน</Button>
+        </CardBody></Card>
+        <Card><CardHeader title="ประวัติการส่ง" /><CardBody><ul className="divide-y divide-line text-sm">{s.promotions.map((p) => (
+          <li key={p.id} className="py-1.5"><b>{p.text}</b><span className="block text-xs text-ink-muted">{new Date(p.at).toLocaleString("th-TH")} · ส่งถึง {p.sent} คน · {p.target}</span></li>))}
+          {!s.promotions.length && <li className="text-ink-muted">ยังไม่เคยส่ง</li>}</ul></CardBody></Card>
       </div>
     </div>
   );

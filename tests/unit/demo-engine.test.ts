@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { riderReady, actions as A, finance, received, initialState, jobVisible, order, session, tick, unbilled, canOrder, MIN, DAY, WEEK, type DemoState } from "@/demo/engine";
+import { restoreState, customerStats, riderReady, actions as A, finance, received, initialState, jobVisible, order, session, tick, unbilled, canOrder, MIN, DAY, WEEK, type DemoState } from "@/demo/engine";
 
 /** QR Payment Spec §12 test scenarios, run against the demo engine */
 function setup() {
@@ -209,5 +209,34 @@ describe("max items per order and rider monthly fee", () => {
     A.payWithWebhook(s, A.riderMonthlyQr(s, "d11"));
     A.setOnline(s, "d11", true);
     expect(finance(s).riderMonthly).toBe(99);
+  });
+});
+
+describe("customers, promotions, and data saved by older builds", () => {
+  it("counts each customer's orders separately and tracks totals", () => {
+    const { s, id } = setup();
+    expect(order(s, id).customerId).toBe("c1");
+    expect(customerStats(s, "c1").list).toHaveLength(1);
+    expect(customerStats(s, "c2").list).toHaveLength(0);
+  });
+  it("promotions only reach customers who opted in", () => {
+    const s = initialState();
+    const n = A.sendPromotion(s, "ส่งฟรีวันนี้", 0, null);
+    expect(n).toBe(2); // c1, c3 opted in; c2 did not
+    expect(s.notices.filter((x) => x.targetId === "c2")).toHaveLength(0);
+    expect(() => A.sendPromotion(s, "x", 100, null)).toThrow();
+    s.actingCustomerId = "c2"; A.setMarketingConsent(s, true);
+    expect(A.sendPromotion(s, "ลด 20", 3, null)).toBe(2); // c1 (12 orders) + c2 (3 orders)
+  });
+  it("repairs data saved by an older build instead of crashing", () => {
+    const old = JSON.parse(JSON.stringify(initialState()));
+    old.version = 5; delete old.customers; delete old.actingCustomerId;
+    old.riders.forEach((r: Record<string, unknown>) => { delete r.sub; delete r.phone; });
+    delete old.settings.maxItemsPerOrder;
+    const s = restoreState(old)!;
+    expect(s).not.toBeNull();
+    expect(s.riders[0].sub.status).toBe("active"); expect(s.settings.maxItemsPerOrder).toBe(10); expect(s.customers).toHaveLength(3);
+    expect(() => tick(s)).not.toThrow();
+    expect(restoreState({ version: 5, riders: "broken" })).toBeNull();
   });
 });

@@ -116,6 +116,7 @@ function CurrentJob({ id }: { id: string }) {
         className="flex h-11 items-center justify-center gap-2 rounded-xl bg-info font-semibold text-white"><Navigation className="h-5 w-5" />นำทางไป{toShop ? "ร้าน" : "ลูกค้า"}</a>
       <Card><CardBody className="space-y-1 text-sm">
         <p><b>{r.name}</b></p><p className="text-ink-muted">ส่งที่: {o.address}</p>
+        {(() => { const c = s.customers.find((x) => x.id === o.customerId); return c && <p>ลูกค้า: <b>{c.name}</b> · <a className="whitespace-nowrap text-info underline" href={`tel:${c.phone.replace(/-/g, "")}`}>{c.phone}</a></p>; })()}
         {o.lines.map((l, i) => <p key={i}>{l.qty}x {l.name}</p>)}
         <p>ค่าส่ง (จ่ายให้คุณโดยตรง): <b className="text-brand">{baht(o.deliveryAmount)}</b></p>
       </CardBody></Card>
